@@ -12,7 +12,7 @@ namespace SESensorView.UI
     internal sealed class ConfigScreen : MyGuiScreenBase
     {
         public ConfigScreen()
-            : base(new Vector2(0.5f, 0.5f), MyGuiConstants.SCREEN_BACKGROUND_COLOR, new Vector2(0.54f, 0.78f), false, null, MySandboxGame.Config.UIBkOpacity, MySandboxGame.Config.UIOpacity)
+            : base(new Vector2(0.5f, 0.5f), MyGuiConstants.SCREEN_BACKGROUND_COLOR, new Vector2(0.56f, 0.86f), false, null, MySandboxGame.Config.UIBkOpacity, MySandboxGame.Config.UIOpacity)
         {
             EnabledBackgroundFade = true;
             CloseButtonEnabled = true;
@@ -29,57 +29,55 @@ namespace SESensorView.UI
 
             AddCaption("Sensor View Settings", Vector4.One, new Vector2(0f, 0.003f));
 
-            float y = -0.31f;
-            const float step = 0.044f;
-            const float leftX = -0.23f;
-            const float checkX = 0.16f;
+            float y = -0.35f;
+            const float step = 0.041f;
+            const float leftX = -0.24f;
+            const float checkX = 0.17f;
 
-            AddCheckboxRow("Enable Overlay (Ctrl+Alt+V)", leftX, checkX, y, cfg.Enabled, v => cfg.Enabled = v); y += step;
+            AddCheckboxRow("Enable Overlay (Ctrl+Alt+V)", leftX, checkX, y, cfg.Enabled, v => { cfg.Enabled = v; Plugin.ShaderPass.SetEnabled(v); }); y += step;
+            AddCheckboxRow("Sensor View Shader Pass (Dark World + Grid Glow)", leftX, checkX, y, cfg.EnableSensorShader, v => cfg.EnableSensorShader = v); y += step;
+            AddCheckboxRow("X-Ray Mode (See Grids & Trails Through Terrain, Ctrl+Alt+X)", leftX, checkX, y, cfg.XRayMode, v => cfg.XRayMode = v); y += step;
             AddCheckboxRow("3D Flight Trails", leftX, checkX, y, cfg.ShowTrails, v => cfg.ShowTrails = v); y += step;
             AddCheckboxRow("2D HUD Telemetry Boxes", leftX, checkX, y, cfg.ShowTelemetry, v => cfg.ShowTelemetry = v); y += step;
             AddCheckboxRow("Impact / Destruction Markers", leftX, checkX, y, cfg.ShowImpactMarkers, v => cfg.ShowImpactMarkers = v); y += step;
             AddCheckboxRow("Velocity Vector Lines", leftX, checkX, y, cfg.ShowVelocityVectors, v => cfg.ShowVelocityVectors = v); y += step;
             AddCheckboxRow("Track Vanilla Rockets", leftX, checkX, y, cfg.TrackVanillaMissiles, v => cfg.TrackVanillaMissiles = v); y += step;
-            AddCheckboxRow("Depth-Read Trails (Occluded by Terrain)", leftX, checkX, y, cfg.DepthReadTrails, v => cfg.DepthReadTrails = v); y += step;
+            AddCheckboxRow("Use Torch Server Track Sync (MP)", leftX, checkX, y, cfg.UseServerSync, v => cfg.UseServerSync = v); y += step;
             AddCheckboxRow("Small Grids Only (Missiles / Fighters)", leftX, checkX, y, cfg.TrackFilter == GridTrackFilter.SmallGridsOnly, v =>
             {
                 cfg.TrackFilter = v ? GridTrackFilter.SmallGridsOnly : GridTrackFilter.AllMovingGrids;
-            }); y += step + 0.01f;
+            }); y += step + 0.008f;
 
             AddSliderRow("Min Speed (m/s)", leftX, 0.06f, y, 0f, 50f, cfg.MinSpeedMetersPerSec, true, v => cfg.MinSpeedMetersPerSec = v); y += step;
             AddSliderRow("Trail Lifetime (s)", leftX, 0.06f, y, 10f, 300f, cfg.TrailLifetimeSeconds, true, v => cfg.TrailLifetimeSeconds = v); y += step;
             AddSliderRow("Trail Thickness", leftX, 0.06f, y, 0.05f, 1.5f, cfg.TrailThickness, false, v => cfg.TrailThickness = v); y += step;
-            AddSliderRow("Telemetry Range (m)", leftX, 0.06f, y, 500f, 20000f, cfg.MaxTelemetryDistanceMeters, true, v => cfg.MaxTelemetryDistanceMeters = v); y += step + 0.015f;
+            AddSliderRow("Telemetry Range (m)", leftX, 0.06f, y, 500f, 30000f, cfg.MaxTelemetryDistanceMeters, true, v => cfg.MaxTelemetryDistanceMeters = v); y += step + 0.012f;
 
-            // Hotkey reference footer
             Controls.Add(new MyGuiControlLabel(
                 position: new Vector2(0f, y),
-                text: "Hotkeys (Ctrl+Alt+): V Toggle | C Clear | -/+ Sim Speed | P Pause | . Step +1 Tick",
-                textScale: 0.58f,
+                text: "Hotkeys (Ctrl+Alt+): V Toggle | X X-Ray | C Clear | -/+ Sim Speed | P Pause | . Step",
+                textScale: 0.56f,
                 font: MyFontEnum.Blue,
                 originAlign: MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER));
 
-            // Action buttons
-            float btnY = 0.335f;
-            var clearBtn = new MyGuiControlButton(
+            float btnY = 0.375f;
+            Controls.Add(new MyGuiControlButton(
                 position: new Vector2(-0.11f, btnY),
                 text: new StringBuilder("Clear Trails"),
                 onButtonClick: _ =>
                 {
                     TrackManager.Clear();
                     Log.Hud("Trails cleared", 1500);
-                });
-            Controls.Add(clearBtn);
+                }));
 
-            var closeBtn = new MyGuiControlButton(
+            Controls.Add(new MyGuiControlButton(
                 position: new Vector2(0.11f, btnY),
                 text: new StringBuilder("Save & Close"),
                 onButtonClick: _ =>
                 {
                     Config.Save();
                     CloseScreen();
-                });
-            Controls.Add(closeBtn);
+                }));
         }
 
         private void AddCheckboxRow(string label, float labelX, float checkX, float y, bool initialValue, Action<bool> onChanged)
@@ -87,7 +85,7 @@ namespace SESensorView.UI
             Controls.Add(new MyGuiControlLabel(
                 position: new Vector2(labelX, y),
                 text: label,
-                textScale: 0.75f,
+                textScale: 0.70f,
                 originAlign: MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_CENTER));
 
             var cb = new MyGuiControlCheckbox(
@@ -103,7 +101,7 @@ namespace SESensorView.UI
             Controls.Add(new MyGuiControlLabel(
                 position: new Vector2(labelX, y),
                 text: label,
-                textScale: 0.72f,
+                textScale: 0.70f,
                 originAlign: MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_CENTER));
 
             var slider = new MyGuiControlSlider(
@@ -114,7 +112,7 @@ namespace SESensorView.UI
                 defaultValue: initial,
                 labelText: intValue ? "{0:0}" : "{0:0.00}",
                 labelDecimalPlaces: intValue ? 0 : 2,
-                labelScale: 0.68f,
+                labelScale: 0.66f,
                 labelSpaceWidth: 0.055f,
                 intValue: intValue,
                 showLabel: true);

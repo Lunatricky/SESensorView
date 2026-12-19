@@ -17,26 +17,40 @@ namespace SESensorView.Core
         public double SimTimeSeconds;
     }
 
+    internal struct ImpactMarker
+    {
+        public Vector3D Position;
+        public float Radius;
+        public SensorRelation Relation;
+        public double SimTimeSeconds;
+    }
+
+    internal struct GridRenderSnapshot
+    {
+        public MatrixD WorldMatrix;
+        public Vector3 HalfExtents;
+        public Vector4 Color;
+    }
+
     internal sealed class TrackedObject
     {
         public long EntityId;
         public string Name;
         public bool IsVanillaMissile;
         public bool IsSmallGrid;
+        public bool IsFromServer;
         public SensorRelation Relation;
 
         public Vector3D LastPosition;
         public Vector3D LastVelocity;
         public float Speed;
         public float GLoad;
+        public int LastBlocksCount;
+        public double LastImpactEventSimTime = -10.0;
         public double FirstSeenSimTime;
         public double LastSeenSimTime;
 
         public bool IsAlive = true;
-        public bool HasImpact;
-        public Vector3D ImpactPosition;
-        public double ImpactSimTime;
-
         public readonly List<TrailSample> Samples = new List<TrailSample>(128);
         public int TicksSinceLastSample;
     }
@@ -45,23 +59,31 @@ namespace SESensorView.Core
     {
         private const double FixedDt = 1.0 / 60.0;
         private const float StandardGravity = 9.81f;
+        private const double ImpactCooldownSeconds = 1.5;
 
         private static readonly Dictionary<long, TrackedObject> Tracks = new Dictionary<long, TrackedObject>(128);
+        private static readonly List<ImpactMarker> Impacts = new List<ImpactMarker>(64);
         private static readonly HashSet<long> SeenThisTick = new HashSet<long>();
         private static readonly List<long> ToRemove = new List<long>(32);
         private static readonly List<MyEntity> MissileScratch = new List<MyEntity>(64);
+        private static readonly List<GridRenderSnapshot> RenderScratch = new List<GridRenderSnapshot>(128);
 
+        private static volatile GridRenderSnapshot[] _renderSnapshots = new GridRenderSnapshot[0];
         private static double _simTimeSeconds;
 
         public static IReadOnlyCollection<TrackedObject> ActiveTracks => Tracks.Values;
+        public static IReadOnlyList<ImpactMarker> ActiveImpacts => Impacts;
+        public static GridRenderSnapshot[] RenderSnapshots => _renderSnapshots;
         public static double CurrentSimTime => _simTimeSeconds;
 
         public static void Clear()
         {
             Tracks.Clear();
+            Impacts.Clear();
             SeenThisTick.Clear();
             ToRemove.Clear();
             MissileScratch.Clear();
+            _renderSnapshots = new GridRenderSnapshot[0];
         }
 
         public static void ResetSession()
@@ -70,24 +92,26 @@ namespace SESensorView.Core
             _simTimeSeconds = 0.0;
         }
 
-        /// <summary>
-        /// Called once per executed simulation tick (60 Hz sim cadence) from MySession.Update postfix.
-        /// </summary>
         public static void UpdateSimulationTick()
         {
             _simTimeSeconds += FixedDt;
 
             Config cfg = Config.Current;
             if (!cfg.Enabled)
+            {
+                if (_renderSnapshots.Length > 0)
+                    _renderSnapshots = new GridRenderSnapshot[0];
                 return;
+            }
 
             MySession session = MySession.Static;
             if (session == null || session.IsUnloading)
                 return;
 
             SeenThisTick.Clear();
+            RenderScratch.Clear();
 
-            // 1. Scan grids
+            // 1. Scan local grids
             var entities = MyEntities.GetEntities();
             if (entities != null)
             {
@@ -101,6 +125,27 @@ namespace SESensorView.Core
                         continue;
 
                     bool isSmall = grid.GridSizeEnum == MyCubeSize.Small;
+                    SensorRelation rel = RelationHelper.ClassifyGrid(grid);
+
+                    // Always include visible non-preview grids in Phase 2 shader highlight pass
+                    if (cfg.EnableSensorShader && grid.PositionComp != null)
+                    {
+                        BoundingBox localBox = grid.PositionComp.LocalAABB;
+                        Vector3 halfExtents = (localBox.Max - localBox.Min) * 0.5f;
+                        if (halfExtents.X > 0.1f && halfExtents.Y > 0.1f && halfExtents.Z > 0.1f)
+                        {
+                            Vector3 localCenter = (localBox.Min + localBox.Max) * 0.5f;
+                            MatrixD wm = grid.WorldMatrix;
+                            wm.Translation = Vector3D.Transform((Vector3D)localCenter, wm);
+                            RenderScratch.Add(new GridRenderSnapshot
+                            {
+                                WorldMatrix = wm,
+                                HalfExtents = halfExtents,
+                                Color = RelationHelper.GetVector4Color(rel, 1.0f)
+                            });
+                        }
+                    }
+
                     if (cfg.TrackFilter == GridTrackFilter.SmallGridsOnly && !isSmall)
                         continue;
 
@@ -118,15 +163,14 @@ namespace SESensorView.Core
                     }
 
                     Vector3D pos = grid.PositionComp != null ? grid.PositionComp.WorldAABB.Center : grid.WorldMatrix.Translation;
-                    SensorRelation rel = RelationHelper.ClassifyGrid(grid);
                     string name = string.IsNullOrEmpty(grid.DisplayName) ? "Grid " + grid.EntityId : grid.DisplayName;
 
-                    UpdateTrack(grid.EntityId, name, false, isSmall, rel, pos, vel, speed, cfg);
+                    UpdateTrack(grid.EntityId, name, false, isSmall, false, rel, pos, vel, speed, grid.BlocksCount, cfg);
                     SeenThisTick.Add(grid.EntityId);
                 }
             }
 
-            // 2. Scan vanilla rockets / missiles (if enabled and MyMissiles is active)
+            // 2. Scan vanilla rockets / missiles
             if (cfg.TrackVanillaMissiles && MyMissiles.Static != null && MySector.MainCamera != null)
             {
                 MissileScratch.Clear();
@@ -148,24 +192,31 @@ namespace SESensorView.Core
                     float speed = (float)vel.Length();
                     SensorRelation rel = RelationHelper.ClassifyOwner(missile.Owner, localPlayerId);
 
-                    UpdateTrack(missile.EntityId, "Rocket", true, true, rel, pos, vel, speed, cfg);
+                    UpdateTrack(missile.EntityId, "Rocket", true, true, false, rel, pos, vel, speed, 1, cfg);
                     SeenThisTick.Add(missile.EntityId);
                 }
             }
 
-            // 3. Detect disappeared / destroyed entities -> mark impact, and prune expired trails
+            // Publish thread-safe snapshot for Phase 2 DX11 grid highlight pass
+            _renderSnapshots = RenderScratch.Count > 0 ? RenderScratch.ToArray() : new GridRenderSnapshot[0];
+
+            // 3. Mark destroyed/disappeared local tracks & prune expired trails/impacts
+            double cutoff = _simTimeSeconds - cfg.TrailLifetimeSeconds;
             ToRemove.Clear();
             foreach (KeyValuePair<long, TrackedObject> kv in Tracks)
             {
                 TrackedObject track = kv.Value;
-                if (track.IsAlive && !SeenThisTick.Contains(kv.Key))
+
+                // Server-synced tracks are updated by packet arrivals; expire if stale (> 1.5s without update)
+                if (track.IsFromServer)
+                {
+                    if (track.IsAlive && (_simTimeSeconds - track.LastSeenSimTime) > 1.5)
+                        track.IsAlive = false;
+                }
+                else if (track.IsAlive && !SeenThisTick.Contains(kv.Key))
                 {
                     track.IsAlive = false;
-                    track.HasImpact = true;
-                    track.ImpactPosition = track.LastPosition;
-                    track.ImpactSimTime = _simTimeSeconds;
-
-                    // Append final point right at impact
+                    RecordImpact(track, track.LastPosition);
                     track.Samples.Add(new TrailSample
                     {
                         Position = track.LastPosition,
@@ -175,23 +226,69 @@ namespace SESensorView.Core
                     });
                 }
 
-                // Prune old trail points beyond TrailLifetimeSeconds
-                double cutoff = _simTimeSeconds - cfg.TrailLifetimeSeconds;
                 int removeCount = 0;
                 while (removeCount < track.Samples.Count && track.Samples[removeCount].SimTimeSeconds < cutoff)
                     removeCount++;
                 if (removeCount > 0)
                     track.Samples.RemoveRange(0, removeCount);
 
-                // Drop dead tracks once their trail & impact marker have aged out
-                if (!track.IsAlive && track.Samples.Count == 0 && (_simTimeSeconds - track.ImpactSimTime) > cfg.TrailLifetimeSeconds)
-                {
+                if (!track.IsAlive && track.Samples.Count == 0)
                     ToRemove.Add(kv.Key);
-                }
             }
 
             for (int i = 0; i < ToRemove.Count; i++)
                 Tracks.Remove(ToRemove[i]);
+
+            for (int i = Impacts.Count - 1; i >= 0; i--)
+            {
+                if (Impacts[i].SimTimeSeconds < cutoff)
+                    Impacts.RemoveAt(i);
+            }
+        }
+
+        /// <summary>
+        /// Called by ClientMpSync when a server-truth track snapshot arrives from the Torch companion plugin.
+        /// </summary>
+        public static void IngestServerTrack(
+            long entityId,
+            string name,
+            bool isVanillaMissile,
+            bool isSmallGrid,
+            long ownerId,
+            Vector3D pos,
+            Vector3D vel)
+        {
+            Config cfg = Config.Current;
+            if (!cfg.Enabled || !cfg.UseServerSync)
+                return;
+
+            long localPlayerId = MySession.Static != null ? MySession.Static.LocalPlayerId : 0L;
+            SensorRelation rel = RelationHelper.ClassifyOwner(ownerId, localPlayerId);
+            float speed = (float)vel.Length();
+
+            if (!Tracks.ContainsKey(entityId) && Tracks.Count >= cfg.MaxTrackedObjects)
+                return;
+
+            UpdateTrack(entityId, name, isVanillaMissile, isSmallGrid, true, rel, pos, vel, speed, -1, cfg);
+        }
+
+        public static void IngestServerImpact(Vector3D pos, bool isSmallGrid, long ownerId)
+        {
+            Config cfg = Config.Current;
+            if (!cfg.Enabled || !cfg.UseServerSync)
+                return;
+
+            long localPlayerId = MySession.Static != null ? MySession.Static.LocalPlayerId : 0L;
+            SensorRelation rel = RelationHelper.ClassifyOwner(ownerId, localPlayerId);
+            Impacts.Add(new ImpactMarker
+            {
+                Position = pos,
+                Radius = isSmallGrid ? 2.5f : 6.0f,
+                Relation = rel,
+                SimTimeSeconds = _simTimeSeconds
+            });
+            if (Impacts.Count > 128)
+                Impacts.RemoveAt(0);
         }
 
         private static void UpdateTrack(
@@ -199,10 +296,12 @@ namespace SESensorView.Core
             string name,
             bool isVanillaMissile,
             bool isSmallGrid,
+            bool isFromServer,
             SensorRelation relation,
             Vector3D pos,
             Vector3D vel,
             float speed,
+            int blocksCount,
             Config cfg)
         {
             TrackedObject track;
@@ -214,40 +313,60 @@ namespace SESensorView.Core
                     Name = name,
                     IsVanillaMissile = isVanillaMissile,
                     IsSmallGrid = isSmallGrid,
+                    IsFromServer = isFromServer,
                     Relation = relation,
                     LastPosition = pos,
                     LastVelocity = vel,
                     Speed = speed,
                     GLoad = 0f,
+                    LastBlocksCount = blocksCount,
                     FirstSeenSimTime = _simTimeSeconds,
                     LastSeenSimTime = _simTimeSeconds,
                     IsAlive = true,
-                    TicksSinceLastSample = cfg.SampleIntervalTicks // sample immediately on first tick
+                    TicksSinceLastSample = cfg.SampleIntervalTicks
                 };
                 Tracks[entityId] = track;
             }
             else
             {
+                // B1: Custom PB missile impact detection (sudden deceleration OR block-count drop while moving)
+                if (!isFromServer && isSmallGrid && !isVanillaMissile &&
+                    (_simTimeSeconds - track.LastImpactEventSimTime) >= ImpactCooldownSeconds)
+                {
+                    float speedDrop = track.Speed - speed;
+                    bool sharpDecel = track.Speed > 40.0f && speedDrop >= cfg.ImpactDecelThresholdMps;
+                    bool blockDrop = blocksCount >= 0 && track.LastBlocksCount > 0 &&
+                                     track.Speed > 15.0f &&
+                                     (track.LastBlocksCount - blocksCount) >= cfg.ImpactBlockDropThreshold;
+
+                    if (sharpDecel || blockDrop)
+                    {
+                        RecordImpact(track, pos);
+                    }
+                }
+
+                double dt = Math.Max(_simTimeSeconds - track.LastSeenSimTime, FixedDt);
                 Vector3D dv = vel - track.LastVelocity;
-                float rawG = (float)(dv.Length() / FixedDt) / StandardGravity;
-                // Smooth G-load slightly so Havok jitter doesn't flicker the readout
+                float rawG = (float)(dv.Length() / dt) / StandardGravity;
                 track.GLoad = track.GLoad * 0.7f + rawG * 0.3f;
 
                 track.Name = name;
                 track.Relation = relation;
+                track.IsFromServer = isFromServer;
                 track.LastPosition = pos;
                 track.LastVelocity = vel;
                 track.Speed = speed;
+                if (blocksCount >= 0)
+                    track.LastBlocksCount = blocksCount;
                 track.LastSeenSimTime = _simTimeSeconds;
                 track.IsAlive = true;
             }
 
             track.TicksSinceLastSample++;
-            if (track.TicksSinceLastSample >= cfg.SampleIntervalTicks)
+            if (isFromServer || track.TicksSinceLastSample >= cfg.SampleIntervalTicks)
             {
                 track.TicksSinceLastSample = 0;
 
-                // Skip duplicate points when stationary to preserve trail budget
                 if (track.Samples.Count == 0 || Vector3D.DistanceSquared(track.Samples[track.Samples.Count - 1].Position, pos) > 0.04)
                 {
                     track.Samples.Add(new TrailSample
@@ -262,6 +381,20 @@ namespace SESensorView.Core
                         track.Samples.RemoveAt(0);
                 }
             }
+        }
+
+        private static void RecordImpact(TrackedObject track, Vector3D pos)
+        {
+            track.LastImpactEventSimTime = _simTimeSeconds;
+            Impacts.Add(new ImpactMarker
+            {
+                Position = pos,
+                Radius = track.IsSmallGrid ? 2.5f : 6.0f,
+                Relation = track.Relation,
+                SimTimeSeconds = _simTimeSeconds
+            });
+            if (Impacts.Count > 128)
+                Impacts.RemoveAt(0);
         }
     }
 }

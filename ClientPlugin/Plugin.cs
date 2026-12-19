@@ -11,8 +11,8 @@ using VRage.Input;
 using VRage.Plugins;
 
 #if !LOCAL_BUILD
-[assembly: AssemblyVersion("0.1.0.0")]
-[assembly: AssemblyFileVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyFileVersion("0.2.0.0")]
 #endif
 
 namespace SESensorView
@@ -22,17 +22,25 @@ namespace SESensorView
         public const string Name = "SESensorView";
         public static Plugin Instance { get; private set; }
 
-        // Phase 2 hook: shader pass (no-op in Phase 1)
-        internal static ISensorShaderPass ShaderPass { get; private set; } = new NullSensorShaderPass();
+        internal static ISensorShaderPass ShaderPass { get; private set; } = new SensorShaderPass();
 
         private bool _updateFailed;
+
+        // Called by Pulsar before Init with <Asset Name="AssetFolder">
+        public void LoadAssets(string folder)
+        {
+            Log.Info("Shader asset folder: " + folder);
+            var pass = ShaderPass as SensorShaderPass;
+            pass?.SetAssetFolder(folder);
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         public void Init(object gameInstance)
         {
             Instance = this;
-            Log.Info("Initializing Sensor View (Phase 1)...");
+            Log.Info("Initializing Sensor View (Phase 2 + MP Sync)...");
             Config.Load();
+            ShaderPass.SetEnabled(Config.Current.Enabled);
             ApplyPatches();
             Log.Info("Sensor View initialized.");
         }
@@ -80,14 +88,9 @@ namespace SESensorView
                 return;
 
             IMyInput input = MyInput.Static;
-            if (input == null)
+            if (input == null || MySession.Static == null)
                 return;
 
-            // Only process gameplay hotkeys when a session is loaded
-            if (MySession.Static == null)
-                return;
-
-            // Require Ctrl + Alt modifier to avoid colliding with SE controls or Advanced Shaders
             if (!input.IsAnyCtrlKeyPressed() || !input.IsAnyAltKeyPressed())
                 return;
 
@@ -96,7 +99,13 @@ namespace SESensorView
                 cfg.Enabled = !cfg.Enabled;
                 ShaderPass.SetEnabled(cfg.Enabled);
                 Config.Save();
-                Log.Hud(cfg.Enabled ? "Overlay ON" : "Overlay OFF", 1800);
+                Log.Hud(cfg.Enabled ? "Sensor View ON" : "Sensor View OFF", 1800);
+            }
+            else if (input.IsNewKeyPressed(cfg.ToggleXRayKey))
+            {
+                cfg.XRayMode = !cfg.XRayMode;
+                Config.Save();
+                Log.Hud(cfg.XRayMode ? "X-Ray Mode ON (see-through)" : "X-Ray Mode OFF (terrain occluded)", 1800);
             }
             else if (input.IsNewKeyPressed(cfg.ClearTrailsKey))
             {
@@ -125,7 +134,6 @@ namespace SESensorView
             }
         }
 
-        // Pulsar displays a gear icon in the Plugins list when this method is present
         public void OpenConfigDialog()
         {
             MyGuiSandbox.AddScreen(new ConfigScreen());
@@ -133,9 +141,9 @@ namespace SESensorView
 
         public void Dispose()
         {
-            // Do not call harmony.UnpatchAll() so other plugins remain unaffected
             try
             {
+                ClientMpSync.Unregister();
                 ShaderPass?.Dispose();
                 TimeControl.Reset();
                 TrackManager.ResetSession();

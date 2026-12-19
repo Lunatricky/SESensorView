@@ -19,16 +19,20 @@ namespace SESensorView
 
         // Master & feature toggles
         public bool Enabled { get; set; } = false;
+        public bool EnableSensorShader { get; set; } = true;
+        public bool XRayMode { get; set; } = false; // Occluded by terrain by default (A2)
         public bool ShowTrails { get; set; } = true;
         public bool ShowTelemetry { get; set; } = true;
         public bool ShowImpactMarkers { get; set; } = true;
         public bool ShowVelocityVectors { get; set; } = true;
         public bool TrackVanillaMissiles { get; set; } = true;
-        public bool DepthReadTrails { get; set; } = true;
+        public bool UseServerSync { get; set; } = true;
 
-        // Tracking filters
+        // Tracking filters & impact triggers (B1)
         public GridTrackFilter TrackFilter { get; set; } = GridTrackFilter.AllMovingGrids;
         public float MinSpeedMetersPerSec { get; set; } = 3.0f;
+        public float ImpactDecelThresholdMps { get; set; } = 35.0f;
+        public int ImpactBlockDropThreshold { get; set; } = 2;
         public int MaxTrailPoints { get; set; } = 600;
         public int SampleIntervalTicks { get; set; } = 2;
         public float TrailLifetimeSeconds { get; set; } = 90.0f;
@@ -36,13 +40,14 @@ namespace SESensorView
         public int MaxTrackedObjects { get; set; } = 128;
 
         // Telemetry HUD
-        public float MaxTelemetryDistanceMeters { get; set; } = 5000.0f;
+        public float MaxTelemetryDistanceMeters { get; set; } = 15000.0f;
         public int MaxTelemetryLabels { get; set; } = 24;
         public float TelemetryTextScale { get; set; } = 0.55f;
 
-        // Hotkeys (all require Ctrl+Alt by default to avoid colliding with SE or Advanced Shaders)
+        // Hotkeys (all require Ctrl+Alt to avoid colliding with SE or Advanced Shaders)
         public bool HotkeysEnabled { get; set; } = true;
         public MyKeys ToggleOverlayKey { get; set; } = MyKeys.V;
+        public MyKeys ToggleXRayKey { get; set; } = MyKeys.X;
         public MyKeys ClearTrailsKey { get; set; } = MyKeys.C;
         public MyKeys SlowerTimeKey { get; set; } = MyKeys.OemMinus;
         public MyKeys FasterTimeKey { get; set; } = MyKeys.OemPlus;
@@ -109,6 +114,10 @@ namespace SESensorView
         {
             if (MinSpeedMetersPerSec < 0f) MinSpeedMetersPerSec = 0f;
             if (MinSpeedMetersPerSec > 500f) MinSpeedMetersPerSec = 500f;
+            if (ImpactDecelThresholdMps < 10f) ImpactDecelThresholdMps = 10f;
+            if (ImpactDecelThresholdMps > 200f) ImpactDecelThresholdMps = 200f;
+            if (ImpactBlockDropThreshold < 1) ImpactBlockDropThreshold = 1;
+            if (ImpactBlockDropThreshold > 50) ImpactBlockDropThreshold = 50;
             if (MaxTrailPoints < 20) MaxTrailPoints = 20;
             if (MaxTrailPoints > 3600) MaxTrailPoints = 3600;
             if (SampleIntervalTicks < 1) SampleIntervalTicks = 1;

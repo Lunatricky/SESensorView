@@ -23,7 +23,8 @@ namespace SESensorView.Rendering
 
             double now = TrackManager.CurrentSimTime;
             float maxAge = cfg.TrailLifetimeSeconds;
-            MyBillboard.BlendTypeEnum blendType = cfg.DepthReadTrails
+            bool depthRead = !cfg.XRayMode;
+            MyBillboard.BlendTypeEnum blendType = depthRead
                 ? MyBillboard.BlendTypeEnum.AdditiveTop
                 : MyBillboard.BlendTypeEnum.PostPP;
 
@@ -32,7 +33,6 @@ namespace SESensorView.Rendering
                 Vector4 baseColor = RelationHelper.GetVector4Color(track.Relation, 1.0f);
                 Color solidColor = RelationHelper.GetColor(track.Relation);
 
-                // 1. 3D persistent ribbon trail
                 if (cfg.ShowTrails && track.Samples.Count >= 2)
                 {
                     int count = track.Samples.Count;
@@ -48,9 +48,8 @@ namespace SESensorView.Rendering
 
                         float age = (float)(now - curr.SimTimeSeconds);
                         float fade = MathHelper.Clamp(1.0f - (age / maxAge), 0.12f, 1.0f);
-                        Vector4 segColor = new Vector4(baseColor.X, baseColor.Y, baseColor.Z, fade * 0.85f);
+                        Vector4 segColor = new Vector4(baseColor.X, baseColor.Y, baseColor.Z, fade * 0.9f);
 
-                        // Scale thickness subtly for high-G maneuvers
                         float gBoost = MathHelper.Clamp(1.0f + curr.GLoad * 0.03f, 1.0f, 1.8f);
                         float thickness = cfg.TrailThickness * gBoost;
                         if (track.IsVanillaMissile)
@@ -66,14 +65,12 @@ namespace SESensorView.Rendering
                             thickness,
                             blendType,
                             -1,
-                            1.5f);
+                            2.0f);
                     }
                 }
 
-                // 2. Live velocity vector line
                 if (cfg.ShowVelocityVectors && track.IsAlive && track.Speed > 1.0f)
                 {
-                    // Project 1 second ahead (clamped to 120m so fast shells don't span the map)
                     double projLen = Math.Min(track.Speed, 120.0);
                     Vector3D dir = track.LastVelocity / track.Speed;
                     Vector3D tip = track.LastPosition + dir * projLen;
@@ -82,33 +79,36 @@ namespace SESensorView.Rendering
                         tip,
                         solidColor,
                         Color.White,
-                        cfg.DepthReadTrails,
+                        depthRead,
                         false);
                 }
+            }
 
-                // 3. Impact / destruction marker
-                if (cfg.ShowImpactMarkers && track.HasImpact)
+            if (cfg.ShowImpactMarkers)
+            {
+                var impacts = TrackManager.ActiveImpacts;
+                for (int i = 0; i < impacts.Count; i++)
                 {
-                    float impactAge = (float)(now - track.ImpactSimTime);
-                    float alpha = MathHelper.Clamp(1.0f - (impactAge / maxAge), 0.15f, 0.9f);
-                    float radius = track.IsSmallGrid ? 2.5f : 6.0f;
+                    ImpactMarker m = impacts[i];
+                    float age = (float)(now - m.SimTimeSeconds);
+                    float alpha = MathHelper.Clamp(1.0f - (age / maxAge), 0.15f, 0.9f);
+                    Color c = RelationHelper.GetColor(m.Relation);
 
                     MyRenderProxy.DebugDrawSphere(
-                        track.ImpactPosition,
-                        radius,
-                        solidColor,
+                        m.Position,
+                        m.Radius,
+                        c,
                         alpha * 0.35f,
-                        cfg.DepthReadTrails,
+                        depthRead,
                         true,
                         true,
                         false);
 
-                    // 3-axis impact cross
-                    double arm = radius * 1.6;
-                    Color crossColor = new Color(solidColor.R, solidColor.G, solidColor.B, (byte)(alpha * 255));
-                    MyRenderProxy.DebugDrawLine3D(track.ImpactPosition - Vector3D.UnitX * arm, track.ImpactPosition + Vector3D.UnitX * arm, crossColor, crossColor, cfg.DepthReadTrails, false);
-                    MyRenderProxy.DebugDrawLine3D(track.ImpactPosition - Vector3D.UnitY * arm, track.ImpactPosition + Vector3D.UnitY * arm, crossColor, crossColor, cfg.DepthReadTrails, false);
-                    MyRenderProxy.DebugDrawLine3D(track.ImpactPosition - Vector3D.UnitZ * arm, track.ImpactPosition + Vector3D.UnitZ * arm, crossColor, crossColor, cfg.DepthReadTrails, false);
+                    double arm = m.Radius * 1.6;
+                    Color cross = new Color(c.R, c.G, c.B, (byte)(alpha * 255));
+                    MyRenderProxy.DebugDrawLine3D(m.Position - Vector3D.UnitX * arm, m.Position + Vector3D.UnitX * arm, cross, cross, depthRead, false);
+                    MyRenderProxy.DebugDrawLine3D(m.Position - Vector3D.UnitY * arm, m.Position + Vector3D.UnitY * arm, cross, cross, depthRead, false);
+                    MyRenderProxy.DebugDrawLine3D(m.Position - Vector3D.UnitZ * arm, m.Position + Vector3D.UnitZ * arm, cross, cross, depthRead, false);
                 }
             }
         }

@@ -1,7 +1,6 @@
 ﻿<?xml version="1.0"?>
 <PluginData xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="GitHubPlugin">
 
-    <!-- Unique plugin ID -->
     <Id>7C4E9A12-8B3F-4D6A-9E21-5F8C3A7D1B4E</Id>
 
     <RepoId>local/SESensorView</RepoId>
@@ -10,20 +9,24 @@
 
     <Author>Daniel Nunes</Author>
 
-    <Tooltip>3D persistent trails, live telemetry boxes, and offline SP slow-motion / tick-step for missile testing</Tooltip>
+    <Tooltip>War Thunder Sensor View shader pass, 3D persistent trails, HUD telemetry, MP server sync, and offline SP slow-motion</Tooltip>
 
-    <Description>Phase 1 of Sensor View for Space Engineers:
+    <Description>Sensor View for Space Engineers:
 
-        - Persistent 3D color-coded flight trails for grids and missiles (with post-impact markers)
+        - War Thunder Sensor View DX11 shader pass (muted dark world + flat glowing team-colored grid highlights, occluded by terrain with X-ray toggle)
+        - Persistent 3D color-coded flight trails for grids and missiles (with destruction, deceleration, and block-loss impact markers)
         - Live 2D HUD telemetry tags (name, distance, speed, G-load, flight time)
+        - Torch server companion sync for server-truth tracks beyond sync range
         - Offline single-player slow-motion (1.0x, 0.5x, 0.25x, 0.1x, Pause) and single-tick stepping
 
-        Toggle overlay with Ctrl+Alt+V. Open settings with Ctrl+Alt+; or the gear icon in Pulsar's Plugins list.
+        Toggle overlay with Ctrl+Alt+V, X-ray with Ctrl+Alt+X. Settings: Ctrl+Alt+; or Plugins gear icon.
     </Description>
 
     <SourceDirectories>
         <Directory>ClientPlugin</Directory>
     </SourceDirectories>
+
+    <Asset Name="AssetFolder" Path="ClientPlugin/Shaders" />
 
     <Commit>local</Commit>
 
