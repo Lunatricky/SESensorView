@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Weapons;
@@ -6,6 +6,7 @@ using Sandbox.Game.World;
 using VRage.Game;
 using VRage.Game.Entity;
 using VRageMath;
+using VRageRender;
 
 namespace SESensorView.Core
 {
@@ -30,6 +31,7 @@ namespace SESensorView.Core
         public MatrixD WorldMatrix;
         public Vector3 HalfExtents;
         public Vector4 Color;
+        public uint[] RenderObjectIds;
     }
 
     internal sealed class TrackedObject
@@ -67,6 +69,7 @@ namespace SESensorView.Core
         private static readonly List<long> ToRemove = new List<long>(32);
         private static readonly List<MyEntity> MissileScratch = new List<MyEntity>(64);
         private static readonly List<GridRenderSnapshot> RenderScratch = new List<GridRenderSnapshot>(128);
+        private static readonly List<uint> RenderIdScratch = new List<uint>(8);
 
         private static volatile GridRenderSnapshot[] _renderSnapshots = new GridRenderSnapshot[0];
         private static double _simTimeSeconds;
@@ -75,6 +78,26 @@ namespace SESensorView.Core
         public static IReadOnlyList<ImpactMarker> ActiveImpacts => Impacts;
         public static GridRenderSnapshot[] RenderSnapshots => _renderSnapshots;
         public static double CurrentSimTime => _simTimeSeconds;
+
+        private static uint[] CollectRenderObjectIds(MyCubeGrid grid)
+        {
+            if (grid == null || grid.Render == null)
+                return null;
+
+            uint[] raw = grid.Render.RenderObjectIDs;
+            if (raw == null || raw.Length == 0)
+                return null;
+
+            RenderIdScratch.Clear();
+            for (int i = 0; i < raw.Length; i++)
+            {
+                uint id = raw[i];
+                if (id != uint.MaxValue)
+                    RenderIdScratch.Add(id);
+            }
+
+            return RenderIdScratch.Count > 0 ? RenderIdScratch.ToArray() : null;
+        }
 
         public static void Clear()
         {
@@ -137,11 +160,13 @@ namespace SESensorView.Core
                             Vector3 localCenter = (localBox.Min + localBox.Max) * 0.5f;
                             MatrixD wm = grid.WorldMatrix;
                             wm.Translation = Vector3D.Transform((Vector3D)localCenter, wm);
+                            uint[] roIds = CollectRenderObjectIds(grid);
                             RenderScratch.Add(new GridRenderSnapshot
                             {
                                 WorldMatrix = wm,
                                 HalfExtents = halfExtents,
-                                Color = RelationHelper.GetVector4Color(rel, 1.0f)
+                                Color = RelationHelper.GetVector4Color(rel, 1.0f),
+                                RenderObjectIds = roIds
                             });
                         }
                     }

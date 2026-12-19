@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Text;
 using Sandbox;
 using Sandbox.Graphics.GUI;
@@ -29,13 +29,14 @@ namespace SESensorView.UI
 
             AddCaption("Sensor View Settings", Vector4.One, new Vector2(0f, 0.003f));
 
-            float y = -0.35f;
-            const float step = 0.041f;
+            float y = -0.37f;
+            const float step = 0.039f;
             const float leftX = -0.24f;
             const float checkX = 0.17f;
 
             AddCheckboxRow("Enable Overlay (Ctrl+Alt+V)", leftX, checkX, y, cfg.Enabled, v => { cfg.Enabled = v; Plugin.ShaderPass.SetEnabled(v); }); y += step;
             AddCheckboxRow("Sensor View Shader Pass (Dark World + Grid Glow)", leftX, checkX, y, cfg.EnableSensorShader, v => cfg.EnableSensorShader = v); y += step;
+            AddCheckboxRow("3D Block Silhouettes (OFF = Bounding Box)", leftX, checkX, y, cfg.UseMeshSilhouettes, v => cfg.UseMeshSilhouettes = v); y += step;
             AddCheckboxRow("X-Ray Mode (See Grids & Trails Through Terrain, Ctrl+Alt+X)", leftX, checkX, y, cfg.XRayMode, v => cfg.XRayMode = v); y += step;
             AddCheckboxRow("3D Flight Trails", leftX, checkX, y, cfg.ShowTrails, v => cfg.ShowTrails = v); y += step;
             AddCheckboxRow("2D HUD Telemetry Boxes", leftX, checkX, y, cfg.ShowTelemetry, v => cfg.ShowTelemetry = v); y += step;

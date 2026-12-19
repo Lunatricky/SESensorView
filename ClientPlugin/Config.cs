@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Xml.Serialization;
 using VRage.FileSystem;
@@ -21,6 +21,7 @@ namespace SESensorView
         public bool Enabled { get; set; } = false;
         public bool EnableSensorShader { get; set; } = true;
         public bool XRayMode { get; set; } = false; // Occluded by terrain by default (A2)
+        public bool UseMeshSilhouettes { get; set; } = true; // 3D block-accurate silhouettes (false = OBB box)
         public bool ShowTrails { get; set; } = true;
         public bool ShowTelemetry { get; set; } = true;
         public bool ShowImpactMarkers { get; set; } = true;
