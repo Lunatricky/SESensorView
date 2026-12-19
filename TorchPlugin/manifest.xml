@@ -1,0 +1,7 @@
+﻿<?xml version="1.0"?>
+<PluginManifest xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Name>SensorViewServer</Name>
+  <Guid>9E5A2B41-7C8D-4F13-B6E2-3D4A8C1F9E70</Guid>
+  <Repository>local/SESensorView</Repository>
+  <Version>v1.0.0</Version>
+</PluginManifest>

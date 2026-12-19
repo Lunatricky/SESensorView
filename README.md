@@ -1,28 +1,29 @@
-﻿# SE Sensor View (Pulsar Client Plugin - Phase 1)
+﻿# SE Sensor View (Pulsar Client Plugin + Torch Server Companion)
 
-War Thunder Sensor View-inspired missile testing and telemetry overlay for Space Engineers (Pulsar Legacy net48).
+War Thunder Sensor View-inspired missile testing, DX11 silhouette shader, telemetry overlay, and server-truth track streaming for Space Engineers.
 
-## Features (Phase 1)
-- **3D Persistent Trails**: Color-coded glowing flight ribbons for moving grids and vanilla rockets (Own = Yellow, Friendly = Cyan-Blue, Enemy = Red, Neutral = White/Grey), with G-load thickness scaling, velocity vectors, and post-impact markers.
-- **2D HUD Telemetry Tags**: Screen-space callout boxes showing grid name, distance, speed (m/s), smoothed G-load, and flight time.
-- **Offline Single-Player Slow-Motion & Tick-Step**: Scale simulation speed (1.0x, 0.5x, 0.25x, 0.1x, Paused) or advance +1 simulation tick at a time while keeping Havok physics & PB Update1 scripts at their native 1/60s step and keeping the spectator camera smooth. Automatically disabled in multiplayer.
-- **Persistent Settings & In-Game Config Dialog**: Saved to %APPDATA%\SpaceEngineers\Storage\SensorView.xml, accessible via Pulsar's Plugins gear icon or Ctrl+Alt+;.
+## Features
+- **Phase 1 — Trails, Telemetry & SP Slow-Mo:**
+  - Persistent 3D color-coded flight ribbons (Own = Yellow, Friendly = Cyan-Blue, Enemy = Red, Neutral = Light Grey), G-load thickness scaling, velocity vectors, and post-impact markers.
+  - Custom PB missile impact detection (B1): triggers impact markers on grid destruction, sudden deceleration (> 35 m/s in 1 tick), or sudden block-count loss while moving.
+  - 2D HUD telemetry boxes (name, distance, speed, G-load, flight time).
+  - Offline single-player slow-motion (1.0x, 0.5x, 0.25x, 0.1x, Paused) and +1 tick stepping with smooth spectator camera.
+- **Phase 2 — War Thunder Sensor View DX11 Shader Pass:**
+  - Works in any camera or cockpit.
+  - Darkens and desaturates the world into War Thunder's muted purplish-slate Sensor View with subtle depth-edge contours while keeping bright neon trails vivid.
+  - Flat glowing team-colored grid highlights over the muted world, occluded by terrain by default with an X-Ray toggle (Ctrl+Alt+X or Settings).
+- **Phase 3 — Torch Server Companion (TorchPlugin/):**
+  - Streams server-truth grid/missile tracks and impact events over channel 49271 to subscribed clients, removing MP prediction jitter and extending visibility past sync range.
+  - Configurable via Instance/SensorViewServer.cfg (Enabled, AllowAllPlayers, UpdateRateHz, BroadcastRangeMeters).
 
-## Default Hotkeys
-All hotkeys require Ctrl+Alt:
-- Ctrl+Alt+V - Toggle Sensor View overlay
+## Default Hotkeys (all require Ctrl+Alt)
+- Ctrl+Alt+V - Toggle Sensor View overlay & shader pass
+- Ctrl+Alt+X - Toggle X-Ray mode (terrain occluded vs see-through)
 - Ctrl+Alt+C - Clear all trails and impact markers
-- Ctrl+Alt+- - Slower simulation speed (offline SP only)
-- Ctrl+Alt+= - Faster simulation speed (offline SP only)
+- Ctrl+Alt+- / Ctrl+Alt+= - Slower / faster simulation speed (offline SP only)
 - Ctrl+Alt+P - Pause / Resume simulation (offline SP only)
 - Ctrl+Alt+. - Step +1 simulation tick while paused (offline SP only)
-- Ctrl+Alt+; - Open Sensor View settings dialog
+- Ctrl+Alt+; - Open Sensor View settings dialog (also via Pulsar Plugins gear icon)
 
-## Installing in Pulsar Legacy
-1. Launch Pulsar Legacy with -sources (Legacy.exe -sources).
-2. In the Space Engineers main menu, click **Plugins** -> **Sources** -> **Add Development Folder**.
-3. Browse to C:\Users\Morto\source\repos\SESensorView and select SensorView.xml.
-4. Tick **Sensor View** in the Plugins list, apply, and restart the game.
-
-## Building Locally
+## Building
     dotnet build C:\Users\Morto\source\repos\SESensorView\SESensorView.sln -c Release

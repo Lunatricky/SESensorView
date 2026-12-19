@@ -18,7 +18,6 @@ namespace SESensorView.Patches
                 if (TimeControl.ShouldRunSimulationTick(__instance))
                     return true;
 
-                // Keep pause-safe components (camera / UI / spectator) responsive while sim tick is skipped
                 __instance.UpdateComponentsWhilePaused();
                 return false;
             }
@@ -38,6 +37,7 @@ namespace SESensorView.Patches
 
             try
             {
+                ClientMpSync.UpdateTick();
                 TrackManager.UpdateSimulationTick();
             }
             catch (Exception ex)
@@ -50,6 +50,7 @@ namespace SESensorView.Patches
         [HarmonyPatch(nameof(MySession.Unload))]
         private static void UnloadPostfix()
         {
+            ClientMpSync.Unregister();
             TimeControl.Reset();
             TrackManager.ResetSession();
         }
