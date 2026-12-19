@@ -1,0 +1,18 @@
+﻿<Project>
+  <PropertyGroup>
+    <Bin64></Bin64>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.props.user"
+          Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.props.user')" />
+
+  <PropertyGroup Condition="'$(Bin64)' == ''">
+    <SteamGameDir>$(registry:HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 244850@InstallLocation)</SteamGameDir>
+    <Bin64 Condition="'$(SteamGameDir)' != '' And Exists('$(SteamGameDir)\Bin64\SpaceEngineers.exe')">$(SteamGameDir)\Bin64</Bin64>
+    <Bin64 Condition="'$(Bin64)' == '' And Exists('C:\Program Files (x86)\Steam\steamapps\common\SpaceEngineers\Bin64\SpaceEngineers.exe')">C:\Program Files (x86)\Steam\steamapps\common\SpaceEngineers\Bin64</Bin64>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <Bin64Dir Condition="'$(Bin64)' != ''">$(Bin64)\</Bin64Dir>
+  </PropertyGroup>
+</Project>

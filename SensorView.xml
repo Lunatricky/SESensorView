@@ -1,0 +1,30 @@
+﻿<?xml version="1.0"?>
+<PluginData xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="GitHubPlugin">
+
+    <!-- Unique plugin ID -->
+    <Id>7C4E9A12-8B3F-4D6A-9E21-5F8C3A7D1B4E</Id>
+
+    <RepoId>local/SESensorView</RepoId>
+
+    <FriendlyName>Sensor View</FriendlyName>
+
+    <Author>Daniel Nunes</Author>
+
+    <Tooltip>3D persistent trails, live telemetry boxes, and offline SP slow-motion / tick-step for missile testing</Tooltip>
+
+    <Description>Phase 1 of Sensor View for Space Engineers:
+
+        - Persistent 3D color-coded flight trails for grids and missiles (with post-impact markers)
+        - Live 2D HUD telemetry tags (name, distance, speed, G-load, flight time)
+        - Offline single-player slow-motion (1.0x, 0.5x, 0.25x, 0.1x, Pause) and single-tick stepping
+
+        Toggle overlay with Ctrl+Alt+V. Open settings with Ctrl+Alt+; or the gear icon in Pulsar's Plugins list.
+    </Description>
+
+    <SourceDirectories>
+        <Directory>ClientPlugin</Directory>
+    </SourceDirectories>
+
+    <Commit>local</Commit>
+
+</PluginData>

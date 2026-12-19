@@ -1,0 +1,130 @@
+﻿using System;
+using System.IO;
+using System.Xml.Serialization;
+using VRage.FileSystem;
+using VRage.Input;
+
+namespace SESensorView
+{
+    public enum GridTrackFilter
+    {
+        AllMovingGrids = 0,
+        SmallGridsOnly = 1,
+        AllGrids = 2
+    }
+
+    public class Config
+    {
+        public static Config Current { get; private set; } = new Config();
+
+        // Master & feature toggles
+        public bool Enabled { get; set; } = false;
+        public bool ShowTrails { get; set; } = true;
+        public bool ShowTelemetry { get; set; } = true;
+        public bool ShowImpactMarkers { get; set; } = true;
+        public bool ShowVelocityVectors { get; set; } = true;
+        public bool TrackVanillaMissiles { get; set; } = true;
+        public bool DepthReadTrails { get; set; } = true;
+
+        // Tracking filters
+        public GridTrackFilter TrackFilter { get; set; } = GridTrackFilter.AllMovingGrids;
+        public float MinSpeedMetersPerSec { get; set; } = 3.0f;
+        public int MaxTrailPoints { get; set; } = 600;
+        public int SampleIntervalTicks { get; set; } = 2;
+        public float TrailLifetimeSeconds { get; set; } = 90.0f;
+        public float TrailThickness { get; set; } = 0.25f;
+        public int MaxTrackedObjects { get; set; } = 128;
+
+        // Telemetry HUD
+        public float MaxTelemetryDistanceMeters { get; set; } = 5000.0f;
+        public int MaxTelemetryLabels { get; set; } = 24;
+        public float TelemetryTextScale { get; set; } = 0.55f;
+
+        // Hotkeys (all require Ctrl+Alt by default to avoid colliding with SE or Advanced Shaders)
+        public bool HotkeysEnabled { get; set; } = true;
+        public MyKeys ToggleOverlayKey { get; set; } = MyKeys.V;
+        public MyKeys ClearTrailsKey { get; set; } = MyKeys.C;
+        public MyKeys SlowerTimeKey { get; set; } = MyKeys.OemMinus;
+        public MyKeys FasterTimeKey { get; set; } = MyKeys.OemPlus;
+        public MyKeys PauseTimeKey { get; set; } = MyKeys.P;
+        public MyKeys StepTickKey { get; set; } = MyKeys.OemPeriod;
+        public MyKeys OpenSettingsKey { get; set; } = MyKeys.OemSemicolon;
+
+        private static string GetConfigPath()
+        {
+            string storageDir = Path.Combine(MyFileSystem.UserDataPath, "Storage");
+            return Path.Combine(storageDir, "SensorView.xml");
+        }
+
+        public static void Load()
+        {
+            try
+            {
+                string path = GetConfigPath();
+                if (!File.Exists(path))
+                {
+                    Current = new Config();
+                    return;
+                }
+
+                var serializer = new XmlSerializer(typeof(Config));
+                using (var stream = File.OpenRead(path))
+                {
+                    var loaded = serializer.Deserialize(stream) as Config;
+                    Current = loaded ?? new Config();
+                }
+                Current.Clamp();
+                Log.Info("Loaded config from " + path);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Config.Load");
+                Current = new Config();
+            }
+        }
+
+        public static void Save()
+        {
+            try
+            {
+                Current.Clamp();
+                string path = GetConfigPath();
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                    Directory.CreateDirectory(dir);
+
+                var serializer = new XmlSerializer(typeof(Config));
+                using (var stream = File.Create(path))
+                {
+                    serializer.Serialize(stream, Current);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Config.Save");
+            }
+        }
+
+        public void Clamp()
+        {
+            if (MinSpeedMetersPerSec < 0f) MinSpeedMetersPerSec = 0f;
+            if (MinSpeedMetersPerSec > 500f) MinSpeedMetersPerSec = 500f;
+            if (MaxTrailPoints < 20) MaxTrailPoints = 20;
+            if (MaxTrailPoints > 3600) MaxTrailPoints = 3600;
+            if (SampleIntervalTicks < 1) SampleIntervalTicks = 1;
+            if (SampleIntervalTicks > 30) SampleIntervalTicks = 30;
+            if (TrailLifetimeSeconds < 5f) TrailLifetimeSeconds = 5f;
+            if (TrailLifetimeSeconds > 600f) TrailLifetimeSeconds = 600f;
+            if (TrailThickness < 0.05f) TrailThickness = 0.05f;
+            if (TrailThickness > 3.0f) TrailThickness = 3.0f;
+            if (MaxTrackedObjects < 8) MaxTrackedObjects = 8;
+            if (MaxTrackedObjects > 512) MaxTrackedObjects = 512;
+            if (MaxTelemetryDistanceMeters < 100f) MaxTelemetryDistanceMeters = 100f;
+            if (MaxTelemetryDistanceMeters > 50000f) MaxTelemetryDistanceMeters = 50000f;
+            if (MaxTelemetryLabels < 1) MaxTelemetryLabels = 1;
+            if (MaxTelemetryLabels > 64) MaxTelemetryLabels = 64;
+            if (TelemetryTextScale < 0.35f) TelemetryTextScale = 0.35f;
+            if (TelemetryTextScale > 1.2f) TelemetryTextScale = 1.2f;
+        }
+    }
+}
