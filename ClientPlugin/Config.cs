@@ -25,6 +25,7 @@ namespace SESensorView
         public bool ShowTrails { get; set; } = true;
         public bool ShowTelemetry { get; set; } = true;
         public bool ShowImpactMarkers { get; set; } = true;
+        public bool ShowDamageHeatmap { get; set; } = true;
         public bool ShowVelocityVectors { get; set; } = true;
         public bool TrackVanillaMissiles { get; set; } = true;
         public bool UseServerSync { get; set; } = true;
@@ -37,6 +38,7 @@ namespace SESensorView
         public int MaxTrailPoints { get; set; } = 600;
         public int SampleIntervalTicks { get; set; } = 2;
         public float TrailLifetimeSeconds { get; set; } = 90.0f;
+        public float HeatmapLifetimeSeconds { get; set; } = 180.0f;
         public float TrailThickness { get; set; } = 0.25f;
         public int MaxTrackedObjects { get; set; } = 128;
 
@@ -49,6 +51,7 @@ namespace SESensorView
         public bool HotkeysEnabled { get; set; } = true;
         public MyKeys ToggleOverlayKey { get; set; } = MyKeys.V;
         public MyKeys ToggleXRayKey { get; set; } = MyKeys.X;
+        public MyKeys ToggleHeatmapKey { get; set; } = MyKeys.H;
         public MyKeys ClearTrailsKey { get; set; } = MyKeys.C;
         public MyKeys SlowerTimeKey { get; set; } = MyKeys.OemMinus;
         public MyKeys FasterTimeKey { get; set; } = MyKeys.OemPlus;
@@ -125,6 +128,8 @@ namespace SESensorView
             if (SampleIntervalTicks > 30) SampleIntervalTicks = 30;
             if (TrailLifetimeSeconds < 5f) TrailLifetimeSeconds = 5f;
             if (TrailLifetimeSeconds > 600f) TrailLifetimeSeconds = 600f;
+            if (HeatmapLifetimeSeconds < 10f) HeatmapLifetimeSeconds = 10f;
+            if (HeatmapLifetimeSeconds > 600f) HeatmapLifetimeSeconds = 600f;
             if (TrailThickness < 0.05f) TrailThickness = 0.05f;
             if (TrailThickness > 3.0f) TrailThickness = 3.0f;
             if (MaxTrackedObjects < 8) MaxTrackedObjects = 8;

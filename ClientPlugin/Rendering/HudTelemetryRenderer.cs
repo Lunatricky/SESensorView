@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Sandbox.Game.World;
 using Sandbox.Graphics;
@@ -30,6 +30,9 @@ namespace SESensorView.Rendering
             DrawTimeControlBanner();
 
             Config cfg = Config.Current;
+            if (cfg.Enabled && cfg.ShowDamageHeatmap)
+                DrawDamageHeatmapBanner();
+
             if (!cfg.Enabled || !cfg.ShowTelemetry)
                 return;
 
@@ -193,6 +196,40 @@ namespace SESensorView.Rendering
                 new Vector2(centerTop.X, centerTop.Y + padY),
                 scale,
                 borderColor,
+                MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_TOP,
+                useFullClientArea: true);
+        }
+
+        private static void DrawDamageHeatmapBanner()
+        {
+            int destroyed, heavy, light;
+            DamageHeatmapManager.GetCounts(out destroyed, out heavy, out light);
+            if (destroyed + heavy + light <= 0)
+                return;
+
+            string text = string.Format("HEATMAP  RED:{0} DESTROYED  |  ORG:{1} HEAVY  |  YEL:{2} LIGHT", destroyed, heavy, light);
+            const float scale = 0.58f;
+            Vector2 textSize = MyGuiManager.MeasureString(MyFontEnum.White, text, scale);
+            float padX = 0.010f;
+            float padY = 0.004f;
+            Vector2 boxSize = new Vector2(textSize.X + padX * 2f, textSize.Y + padY * 2f);
+            float topY = string.IsNullOrEmpty(TimeControl.GetStatusText()) ? 0.025f : 0.068f;
+            Vector2 centerTop = new Vector2(0.5f, topY);
+
+            MyGuiManager.DrawSpriteBatch(
+                BlankTexture,
+                centerTop,
+                boxSize,
+                new Color(14, 12, 16, 200),
+                MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_TOP,
+                useFullClientArea: true);
+
+            MyGuiManager.DrawString(
+                MyFontEnum.White,
+                text,
+                new Vector2(centerTop.X, centerTop.Y + padY),
+                scale,
+                new Color(255, 165, 70, 255),
                 MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_TOP,
                 useFullClientArea: true);
         }

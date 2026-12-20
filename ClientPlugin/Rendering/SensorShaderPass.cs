@@ -53,6 +53,22 @@ namespace SESensorView.Rendering
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        private struct HeatmapParams
+        {
+            public Matrix ViewProjAt0;
+            public Vector4 Params; // x = xray, y = surfaceAlpha, z = internalAlpha, w = edgeGlow
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct HeatmapInstance
+        {
+            public Vector4 Row0;
+            public Vector4 Row1;
+            public Vector4 Row2;
+            public Vector4 Color;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         private struct CubeVertex
         {
             public Vector3 Position;
@@ -67,6 +83,7 @@ namespace SESensorView.Rendering
         private bool _failed;
         private bool _enabled;
         private bool _meshFailed;
+        private bool _heatmapFailed;
 
         private VertexShader _worldVs;
         private PixelShader _worldPs;
@@ -83,6 +100,13 @@ namespace SESensorView.Rendering
         private InputLayout _meshCubeInstLayout;
         private InputLayout _meshGenInstLayout;
         private DepthStencilState _meshDepthState;
+
+        private VertexShader _heatmapVs;
+        private PixelShader _heatmapPs;
+        private InputLayout _heatmapLayout;
+        private Buffer _heatmapInstVb;
+        private int _heatmapInstCapacity;
+        private HeatmapInstance[] _heatmapCpuScratch = new HeatmapInstance[256];
 
         private Texture2D _meshDepthTex;
         private DepthStencilView _meshDepthDsv;
@@ -192,6 +216,18 @@ namespace SESensorView.Rendering
                         if (_fallbackObbGrids.Count > 0 && _cubeVb != null)
                         {
                             RenderFallbackObbBoxes(rc, target, resolvedDepth, _fallbackObbGrids, camPos, vpAt0, xrayFlag, cfg.XRayMode);
+                        }
+                    }
+
+                    // 4. Post-hit 3D damage & destruction heatmap overlay (instanced unit cubes)
+                    if (cfg.ShowDamageHeatmap && !_heatmapFailed && _heatmapVs != null && _heatmapPs != null && _cubeVb != null)
+                    {
+                        HeatmapBoxSnapshot[] heatBoxes = DamageHeatmapManager.RenderSnapshots;
+                        if (heatBoxes != null && heatBoxes.Length > 0)
+                        {
+                            Vector3D camPos = MyRender11.Environment.Matrices.CameraPosition;
+                            Matrix vpAt0 = MyRender11.Environment.Matrices.ViewProjectionAt0;
+                            RenderDamageHeatmap(rc, target, resolvedDepth, heatBoxes, camPos, vpAt0, cfg.XRayMode);
                         }
                     }
 
@@ -648,6 +684,132 @@ namespace SESensorView.Rendering
             rc.DeviceContext.PixelShader.SetShaderResource(0, null);
         }
 
+        private void RenderDamageHeatmap(
+            MyRenderContext rc,
+            IRtvBindable target,
+            IDepthStencil resolvedDepth,
+            HeatmapBoxSnapshot[] boxes,
+            Vector3D camPos,
+            Matrix vpAt0,
+            bool xrayMode)
+        {
+            try
+            {
+                int count = boxes.Length;
+                if (count <= 0)
+                    return;
+
+                if (!EnsureHeatmapInstanceBuffer(count))
+                    return;
+
+                if (_heatmapCpuScratch.Length < count)
+                    _heatmapCpuScratch = new HeatmapInstance[Math.Max(count, _heatmapCpuScratch.Length * 2)];
+
+                for (int i = 0; i < count; i++)
+                {
+                    HeatmapBoxSnapshot b = boxes[i];
+                    Vector3 relPos = (Vector3)(b.WorldMatrix.Translation - camPos);
+                    Matrix scale = Matrix.CreateScale(b.HalfExtents * 2.0f);
+                    Matrix rot = (Matrix)b.WorldMatrix.GetOrientation();
+                    Matrix w = scale * rot;
+                    w.Translation = relPos;
+
+                    // Store transposed 3x4 affine rows so HLSL dot(float4(localPos, 1), RowN) transforms in 3 dots
+                    _heatmapCpuScratch[i] = new HeatmapInstance
+                    {
+                        Row0 = new Vector4(w.M11, w.M21, w.M31, w.M41),
+                        Row1 = new Vector4(w.M12, w.M22, w.M32, w.M42),
+                        Row2 = new Vector4(w.M13, w.M23, w.M33, w.M43),
+                        Color = b.Color
+                    };
+                }
+
+                DeviceContext ctx = rc.DeviceContext;
+                DataBox db = ctx.MapSubresource(_heatmapInstVb, 0, MapMode.WriteDiscard, SharpDX.Direct3D11.MapFlags.None);
+                try
+                {
+                    Utilities.Write(db.DataPointer, _heatmapCpuScratch, 0, count);
+                }
+                finally
+                {
+                    ctx.UnmapSubresource(_heatmapInstVb, 0);
+                }
+
+                var hp = new HeatmapParams
+                {
+                    ViewProjAt0 = vpAt0,
+                    Params = new Vector4(
+                        xrayMode ? 1.0f : 0.0f,
+                        xrayMode ? 0.68f : 0.62f,  // surface / xray alpha
+                        0.32f,                      // internal penetration glow alpha (visible through wreck hull)
+                        0.85f)                      // crisp block edge highlight
+                };
+
+                IConstantBuffer heatCb = rc.GetObjectCB(Marshal.SizeOf(typeof(HeatmapParams)));
+                MyMapping hmap = MyMapping.MapDiscard(rc, heatCb);
+                hmap.WriteAndPosition(ref hp);
+                hmap.Unmap();
+
+                rc.SetRtv(target);
+                rc.SetBlendState(MyBlendStateManager.BlendTransparent);
+                rc.SetPrimitiveTopology(PrimitiveTopology.TriangleList);
+                rc.SetRasterizerState(MyRasterizerStateManager.NocullRasterizerState);
+                rc.SetDepthStencilState(MyDepthStencilStateManager.IgnoreDepthStencil);
+                ctx.InputAssembler.InputLayout = _heatmapLayout;
+                ctx.InputAssembler.SetVertexBuffers(0, new VertexBufferBinding(_cubeVb, Marshal.SizeOf(typeof(CubeVertex)), 0));
+                ctx.InputAssembler.SetVertexBuffers(1, new VertexBufferBinding(_heatmapInstVb, Marshal.SizeOf(typeof(HeatmapInstance)), 0));
+                rc.VertexShader.Set(_heatmapVs);
+                rc.PixelShader.Set(_heatmapPs);
+                rc.VertexShader.SetConstantBuffer(1, heatCb);
+                rc.PixelShader.SetConstantBuffer(1, heatCb);
+                ctx.PixelShader.SetShaderResource(0, resolvedDepth.SrvDepth.Srv);
+
+                ctx.DrawInstanced(36, count, 0, 0);
+
+                ctx.PixelShader.SetShaderResource(0, null);
+                ctx.InputAssembler.SetVertexBuffers(1, new VertexBufferBinding(null, 0, 0));
+            }
+            catch (Exception ex)
+            {
+                _heatmapFailed = true;
+                Log.Error(ex, "SensorShaderPass.RenderDamageHeatmap failed; disabling heatmap overlay for this session");
+            }
+        }
+
+        private bool EnsureHeatmapInstanceBuffer(int requiredCount)
+        {
+            if (_heatmapInstVb != null && _heatmapInstCapacity >= requiredCount)
+                return true;
+
+            SharpDX.Direct3D11.Device1 device = MyRender11.DeviceInstance;
+            if (device == null)
+                return false;
+
+            if (_heatmapInstVb != null)
+            {
+                _heatmapInstVb.Dispose();
+                _heatmapInstVb = null;
+            }
+
+            int cap = Math.Max(256, requiredCount);
+            if (_heatmapInstCapacity > 0)
+                cap = Math.Max(cap, _heatmapInstCapacity * 2);
+
+            var desc = new BufferDescription
+            {
+                SizeInBytes = cap * Marshal.SizeOf(typeof(HeatmapInstance)),
+                Usage = ResourceUsage.Dynamic,
+                BindFlags = BindFlags.VertexBuffer,
+                CpuAccessFlags = CpuAccessFlags.Write,
+                OptionFlags = ResourceOptionFlags.None,
+                StructureByteStride = 0
+            };
+
+            _heatmapInstVb = new Buffer(device, desc);
+            _heatmapInstCapacity = cap;
+            return true;
+        }
+
         private bool EnsureMeshDepthTarget(int width, int height)
         {
             if (_meshDepthDsv != null && _meshDepthWidth == width && _meshDepthHeight == height)
@@ -721,9 +883,10 @@ namespace SESensorView.Rendering
                 _cubeVb = Buffer.Create(device, BindFlags.VertexBuffer, verts);
 
                 InitializeMeshShaders(device);
+                InitializeHeatmapShaders(device);
 
                 _initialized = true;
-                Log.Info("DX11 Sensor View shader pass initialized (mesh silhouettes=" + (!_meshFailed) + ").");
+                Log.Info("DX11 Sensor View shader pass initialized (mesh silhouettes=" + (!_meshFailed) + ", heatmap=" + (!_heatmapFailed) + ").");
                 return true;
             }
             catch (Exception ex)
@@ -791,6 +954,46 @@ namespace SESensorView.Rendering
             }
         }
 
+        private void InitializeHeatmapShaders(SharpDX.Direct3D11.Device1 device)
+        {
+            try
+            {
+                string heatSrc = LoadShaderSource("SensorHeatmap.hlsl", FallbackHeatmapHlsl);
+
+                using (CompilationResult vs = ShaderBytecode.Compile(heatSrc, "VSMain", "vs_5_0", ShaderFlags.OptimizationLevel3))
+                using (CompilationResult ps = ShaderBytecode.Compile(heatSrc, "PSMain", "ps_5_0", ShaderFlags.OptimizationLevel3))
+                {
+                    _heatmapVs = new VertexShader(device, vs.Bytecode);
+                    _heatmapPs = new PixelShader(device, ps.Bytecode);
+
+                    _heatmapLayout = new InputLayout(device, vs.Bytecode, new[]
+                    {
+                        new InputElement("POSITION", 0, Format.R32G32B32_Float, 0, 0, InputClassification.PerVertexData, 0),
+                        new InputElement("NORMAL", 0, Format.R32G32B32_Float, 12, 0, InputClassification.PerVertexData, 0),
+                        new InputElement("TEXCOORD", 0, Format.R32G32B32A32_Float, 0, 1, InputClassification.PerInstanceData, 1),
+                        new InputElement("TEXCOORD", 1, Format.R32G32B32A32_Float, 16, 1, InputClassification.PerInstanceData, 1),
+                        new InputElement("TEXCOORD", 2, Format.R32G32B32A32_Float, 32, 1, InputClassification.PerInstanceData, 1),
+                        new InputElement("TEXCOORD", 3, Format.R32G32B32A32_Float, 48, 1, InputClassification.PerInstanceData, 1)
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                _heatmapFailed = true;
+                Log.Error(ex, "SensorShaderPass.InitializeHeatmapShaders failed");
+                DisposeHeatmapResources();
+            }
+        }
+
+        private void DisposeHeatmapResources()
+        {
+            if (_heatmapInstVb != null) { _heatmapInstVb.Dispose(); _heatmapInstVb = null; }
+            _heatmapInstCapacity = 0;
+            if (_heatmapLayout != null) { _heatmapLayout.Dispose(); _heatmapLayout = null; }
+            if (_heatmapPs != null) { _heatmapPs.Dispose(); _heatmapPs = null; }
+            if (_heatmapVs != null) { _heatmapVs.Dispose(); _heatmapVs = null; }
+        }
+
         private string LoadShaderSource(string fileName, string fallback)
         {
             try
@@ -850,6 +1053,7 @@ namespace SESensorView.Rendering
 
         public void Dispose()
         {
+            DisposeHeatmapResources();
             DisposeMeshResources();
             if (_cubeVb != null) { _cubeVb.Dispose(); _cubeVb = null; }
             if (_cubeLayout != null) { _cubeLayout.Dispose(); _cubeLayout = null; }
@@ -914,6 +1118,27 @@ float4 PSMain(VSOut i) : SV_Target {
     float diff = lerp(0.38, 1.02, nl * 0.65 + lerp(0.55, 1.0, nv) * 0.35);
     float rim = pow(1.0 - nv, 2.2) * Params.z;
     return float4(GridColor.rgb * (diff + rim * 0.85) + float3(0.12, 0.12, 0.14) * rim, saturate(Params.y + rim * 0.15));
+}";
+
+        private const string FallbackHeatmapHlsl = @"
+Texture2D<float> DepthTex : register(t0);
+cbuffer HeatmapParams : register(b1) { row_major float4x4 ViewProjAt0; float4 Params; };
+struct VSIn { float3 Pos : POSITION; float3 Normal : NORMAL; float4 Row0 : TEXCOORD0; float4 Row1 : TEXCOORD1; float4 Row2 : TEXCOORD2; float4 Color : TEXCOORD3; };
+struct VSOut { float4 Pos : SV_Position; float3 LocalPos : TEXCOORD0; float3 WorldNormal : TEXCOORD1; float4 Color : TEXCOORD2; };
+VSOut VSMain(VSIn v) {
+    VSOut o; float4 lp = float4(v.Pos, 1.0);
+    float3 wr = float3(dot(lp, v.Row0), dot(lp, v.Row1), dot(lp, v.Row2));
+    o.Pos = mul(float4(wr, 1.0), ViewProjAt0); o.LocalPos = v.Pos;
+    o.WorldNormal = normalize(float3(dot(v.Normal, v.Row0.xyz), dot(v.Normal, v.Row1.xyz), dot(v.Normal, v.Row2.xyz)));
+    o.Color = v.Color; return o;
+}
+float4 PSMain(VSOut i) : SV_Target {
+    float3 a = abs(i.LocalPos);
+    float edge = saturate(step(0.44, max(a.y, a.z))*step(0.44, a.x) + step(0.44, max(a.x, a.z))*step(0.44, a.y) + step(0.44, max(a.x, a.y))*step(0.44, a.z));
+    float shade = lerp(0.72, 1.12, dot(normalize(i.WorldNormal), normalize(float3(0.35, 0.85, 0.40))) * 0.5 + 0.5);
+    float alphaScale = Params.y; float glowBoost = 1.0;
+    if (Params.x < 0.5) { float sd = DepthTex.Load(int3(i.Pos.xy, 0)); if (i.Pos.z < sd - 0.00035) { alphaScale = Params.z; glowBoost = 0.85; } }
+    return float4(i.Color.rgb * (shade + edge * Params.w) * glowBoost, saturate(i.Color.a * alphaScale + edge * (alphaScale * 0.45)));
 }";
     }
 }

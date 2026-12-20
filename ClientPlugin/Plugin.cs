@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
@@ -107,10 +107,17 @@ namespace SESensorView
                 Config.Save();
                 Log.Hud(cfg.XRayMode ? "X-Ray Mode ON (see-through)" : "X-Ray Mode OFF (terrain occluded)", 1800);
             }
+            else if (input.IsNewKeyPressed(cfg.ToggleHeatmapKey))
+            {
+                cfg.ShowDamageHeatmap = !cfg.ShowDamageHeatmap;
+                Config.Save();
+                Log.Hud(cfg.ShowDamageHeatmap ? "Damage Heatmap ON" : "Damage Heatmap OFF", 1800);
+            }
             else if (input.IsNewKeyPressed(cfg.ClearTrailsKey))
             {
                 TrackManager.Clear();
-                Log.Hud("Trails cleared", 1500);
+                DamageHeatmapManager.Clear();
+                Log.Hud("Trails & heatmap cleared", 1500);
             }
             else if (input.IsNewKeyPressed(cfg.SlowerTimeKey))
             {
@@ -147,6 +154,7 @@ namespace SESensorView
                 ShaderPass?.Dispose();
                 TimeControl.Reset();
                 TrackManager.ResetSession();
+                DamageHeatmapManager.ResetSession();
                 Config.Save();
             }
             catch (Exception ex)

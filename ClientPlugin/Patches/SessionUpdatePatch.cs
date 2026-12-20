@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using HarmonyLib;
 using Sandbox.Game.World;
 using SESensorView.Core;
@@ -39,6 +39,7 @@ namespace SESensorView.Patches
             {
                 ClientMpSync.UpdateTick();
                 TrackManager.UpdateSimulationTick();
+                DamageHeatmapManager.UpdateSimulationTick();
             }
             catch (Exception ex)
             {
@@ -53,6 +54,7 @@ namespace SESensorView.Patches
             ClientMpSync.Unregister();
             TimeControl.Reset();
             TrackManager.ResetSession();
+            DamageHeatmapManager.ResetSession();
         }
     }
 }

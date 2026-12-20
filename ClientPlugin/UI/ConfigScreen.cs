@@ -29,8 +29,8 @@ namespace SESensorView.UI
 
             AddCaption("Sensor View Settings", Vector4.One, new Vector2(0f, 0.003f));
 
-            float y = -0.37f;
-            const float step = 0.039f;
+            float y = -0.38f;
+            const float step = 0.037f;
             const float leftX = -0.24f;
             const float checkX = 0.17f;
 
@@ -41,6 +41,7 @@ namespace SESensorView.UI
             AddCheckboxRow("3D Flight Trails", leftX, checkX, y, cfg.ShowTrails, v => cfg.ShowTrails = v); y += step;
             AddCheckboxRow("2D HUD Telemetry Boxes", leftX, checkX, y, cfg.ShowTelemetry, v => cfg.ShowTelemetry = v); y += step;
             AddCheckboxRow("Impact / Destruction Markers", leftX, checkX, y, cfg.ShowImpactMarkers, v => cfg.ShowImpactMarkers = v); y += step;
+            AddCheckboxRow("Post-Hit Damage Heatmap (Ctrl+Alt+H)", leftX, checkX, y, cfg.ShowDamageHeatmap, v => cfg.ShowDamageHeatmap = v); y += step;
             AddCheckboxRow("Velocity Vector Lines", leftX, checkX, y, cfg.ShowVelocityVectors, v => cfg.ShowVelocityVectors = v); y += step;
             AddCheckboxRow("Track Vanilla Rockets", leftX, checkX, y, cfg.TrackVanillaMissiles, v => cfg.TrackVanillaMissiles = v); y += step;
             AddCheckboxRow("Use Torch Server Track Sync (MP)", leftX, checkX, y, cfg.UseServerSync, v => cfg.UseServerSync = v); y += step;
@@ -56,7 +57,7 @@ namespace SESensorView.UI
 
             Controls.Add(new MyGuiControlLabel(
                 position: new Vector2(0f, y),
-                text: "Hotkeys (Ctrl+Alt+): V Toggle | X X-Ray | C Clear | -/+ Sim Speed | P Pause | . Step",
+                text: "Hotkeys (Ctrl+Alt+): V Toggle | X X-Ray | H Heatmap | C Clear | -/+ Speed | P Pause | . Step",
                 textScale: 0.56f,
                 font: MyFontEnum.Blue,
                 originAlign: MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER));
@@ -64,11 +65,12 @@ namespace SESensorView.UI
             float btnY = 0.375f;
             Controls.Add(new MyGuiControlButton(
                 position: new Vector2(-0.11f, btnY),
-                text: new StringBuilder("Clear Trails"),
+                text: new StringBuilder("Clear All"),
                 onButtonClick: _ =>
                 {
                     TrackManager.Clear();
-                    Log.Hud("Trails cleared", 1500);
+                    DamageHeatmapManager.Clear();
+                    Log.Hud("Trails & heatmap cleared", 1500);
                 }));
 
             Controls.Add(new MyGuiControlButton(
