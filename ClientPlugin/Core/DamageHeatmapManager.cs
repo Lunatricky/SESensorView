@@ -108,11 +108,15 @@ namespace SESensorView.Core
                     MyCubeGrid grid = state.Grid;
                     uint gridRoId = uint.MaxValue;
 
-                    if (grid != null && !grid.Closed && !grid.MarkedForClose)
+                    if (!IsGridAlive(grid, kv.Key))
                     {
-                        state.LastWorldMatrix = grid.WorldMatrix;
-                        gridRoId = GetPrimaryRenderObjectId(grid);
+                        // Grid was cut, deleted or closed: drop all of its entries immediately.
+                        EmptyGrids.Add(kv.Key);
+                        continue;
                     }
+
+                    state.LastWorldMatrix = grid.WorldMatrix;
+                    gridRoId = GetPrimaryRenderObjectId(grid);
 
                     MatrixD fallbackWorld = state.LastWorldMatrix;
                     ExpiredKeys.Clear();
@@ -158,7 +162,7 @@ namespace SESensorView.Core
                     for (int i = 0; i < ExpiredKeys.Count; i++)
                         state.Entries.Remove(ExpiredKeys[i]);
 
-                    if (state.Entries.Count == 0 && (grid == null || grid.Closed || grid.MarkedForClose))
+                    if (state.Entries.Count == 0)
                         EmptyGrids.Add(kv.Key);
                 }
 
@@ -178,6 +182,18 @@ namespace SESensorView.Core
             {
                 _renderSnapshots = new HeatmapBoxSnapshot[0];
             }
+        }
+
+        private static bool IsGridAlive(MyCubeGrid grid, long gridId)
+        {
+            if (grid == null || grid.Closed || grid.MarkedForClose)
+                return false;
+
+            MyEntity ent;
+            if (!MyEntities.TryGetEntityById(gridId, out ent) || ent == null || ent.Closed || ent.MarkedForClose)
+                return false;
+
+            return true;
         }
 
         private static uint GetPrimaryRenderObjectId(MyCubeGrid grid)
@@ -213,6 +229,7 @@ namespace SESensorView.Core
             MyCubeGrid.OnBlockRemovedGlobally += OnBlockRemovedGlobally;
             MyCubeGrid.OnBlockAddedGlobally += OnBlockAddedGlobally;
             MyEntities.OnEntityAdd += OnEntityAdded;
+            MyEntities.OnEntityRemove += OnEntityRemoved;
 
             var entities = MyEntities.GetEntities();
             if (entities != null)
@@ -250,6 +267,13 @@ namespace SESensorView.Core
                 HookGrid(grid);
         }
 
+        private static void OnEntityRemoved(MyEntity entity)
+        {
+            var grid = entity as MyCubeGrid;
+            if (grid != null)
+                RemoveGrid(grid);
+        }
+
         private static void HookGrid(MyCubeGrid grid)
         {
             if (grid == null || grid.Closed || grid.MarkedForClose || grid.IsPreview)
@@ -265,28 +289,69 @@ namespace SESensorView.Core
 
             grid.OnBlockIntegrityChanged += OnBlockIntegrityChanged;
             grid.OnClose += OnGridClosed;
+            grid.OnMarkForClose += OnGridClosed;
         }
 
         private static void OnGridClosed(MyEntity entity)
         {
             var grid = entity as MyCubeGrid;
-            if (grid == null)
-                return;
+            if (grid != null)
+                RemoveGrid(grid);
+        }
 
+        /// <summary>Unhooks a grid and immediately drops all of its heatmap entries (cut, delete, close).</summary>
+        private static void RemoveGrid(MyCubeGrid grid)
+        {
             grid.OnBlockIntegrityChanged -= OnBlockIntegrityChanged;
             grid.OnClose -= OnGridClosed;
+            grid.OnMarkForClose -= OnGridClosed;
 
+            bool removed;
             lock (SyncLock)
             {
                 HookedGrids.Remove(grid.EntityId);
-                GridDamageState state;
-                if (GridStates.TryGetValue(grid.EntityId, out state))
+                removed = GridStates.Remove(grid.EntityId);
+            }
+
+            if (removed)
+                RebuildCountsAndSnapshotsNow();
+        }
+
+        private static void RebuildCountsAndSnapshotsNow()
+        {
+            int destroyed = 0, heavy = 0, light = 0;
+            lock (SyncLock)
+            {
+                foreach (KeyValuePair<long, GridDamageState> kv in GridStates)
                 {
-                    state.LastWorldMatrix = grid.WorldMatrix;
-                    state.Grid = null;
-                    if (state.Entries.Count == 0)
-                        GridStates.Remove(grid.EntityId);
+                    foreach (KeyValuePair<Vector3I, BlockDamageEntry> ekv in kv.Value.Entries)
+                    {
+                        if (ekv.Value.Severity == DamageSeverity.Destroyed) destroyed++;
+                        else if (ekv.Value.Severity == DamageSeverity.Heavy) heavy++;
+                        else light++;
+                    }
                 }
+            }
+
+            _destroyedCount = destroyed;
+            _heavyCount = heavy;
+            _lightCount = light;
+
+            if (destroyed + heavy + light == 0)
+            {
+                _renderSnapshots = new HeatmapBoxSnapshot[0];
+            }
+            else
+            {
+                // Drop boxes of removed grids from the current snapshot right away; next tick rebuilds fully.
+                HeatmapBoxSnapshot[] cur = _renderSnapshots;
+                var keep = new List<HeatmapBoxSnapshot>(cur.Length);
+                for (int i = 0; i < cur.Length; i++)
+                {
+                    if (cur[i].GridRenderObjectId != uint.MaxValue)
+                        keep.Add(cur[i]);
+                }
+                _renderSnapshots = keep.ToArray();
             }
         }
 
@@ -384,7 +449,7 @@ namespace SESensorView.Core
                 return;
 
             MyCubeGrid grid = block.CubeGrid;
-            if (grid == null || grid.IsPreview)
+            if (grid == null || grid.Closed || grid.MarkedForClose || grid.IsPreview)
                 return;
 
             MySession session = MySession.Static;
@@ -421,6 +486,9 @@ namespace SESensorView.Core
 
         private static void UpsertBlockLocked(MyCubeGrid grid, MySlimBlock block, DamageSeverity severity)
         {
+            if (grid == null || grid.Closed || grid.MarkedForClose)
+                return;
+
             GridDamageState state;
             if (!GridStates.TryGetValue(grid.EntityId, out state))
             {
@@ -482,6 +550,7 @@ namespace SESensorView.Core
                 MyCubeGrid.OnBlockRemovedGlobally -= OnBlockRemovedGlobally;
                 MyCubeGrid.OnBlockAddedGlobally -= OnBlockAddedGlobally;
                 MyEntities.OnEntityAdd -= OnEntityAdded;
+                MyEntities.OnEntityRemove -= OnEntityRemoved;
             }
 
             lock (SyncLock)
@@ -493,6 +562,7 @@ namespace SESensorView.Core
                     {
                         g.OnBlockIntegrityChanged -= OnBlockIntegrityChanged;
                         g.OnClose -= OnGridClosed;
+                        g.OnMarkForClose -= OnGridClosed;
                     }
                 }
                 HookedGrids.Clear();

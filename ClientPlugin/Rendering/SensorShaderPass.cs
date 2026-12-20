@@ -775,29 +775,31 @@ namespace SESensorView.Rendering
                     _heatmapCpuScratch = new HeatmapInstance[Math.Max(count, _heatmapCpuScratch.Length * 2)];
 
                 uint cachedRoId = uint.MaxValue;
+                bool cachedAlive = false;
                 MatrixD cachedGridWorld = MatrixD.Identity;
+                int written = 0;
 
-                for (int i = 0; i < count; i++)
+                for (int i = 0; i < boxes.Length; i++)
                 {
                     HeatmapBoxSnapshot b = boxes[i];
-                    MatrixD gridWorld;
 
-                    if (b.GridRenderObjectId != uint.MaxValue)
+                    // Grid entity missing/closed: skip its boxes instead of drawing at a stale matrix.
+                    if (b.GridRenderObjectId == uint.MaxValue)
+                        continue;
+
+                    if (b.GridRenderObjectId != cachedRoId)
                     {
-                        if (b.GridRenderObjectId != cachedRoId)
-                        {
-                            cachedRoId = b.GridRenderObjectId;
-                            MyActor actor = MyIDTracker<MyActor>.FindByID(cachedRoId);
-                            cachedGridWorld = (actor != null && !actor.IsDestroyed)
-                                ? actor.WorldMatrix
-                                : b.FallbackWorldMatrix;
-                        }
-                        gridWorld = cachedGridWorld;
+                        cachedRoId = b.GridRenderObjectId;
+                        MyActor actor = MyIDTracker<MyActor>.FindByID(cachedRoId);
+                        cachedAlive = actor != null && !actor.IsDestroyed;
+                        if (cachedAlive)
+                            cachedGridWorld = actor.WorldMatrix;
                     }
-                    else
-                    {
-                        gridWorld = b.FallbackWorldMatrix;
-                    }
+
+                    if (!cachedAlive)
+                        continue;
+
+                    MatrixD gridWorld = cachedGridWorld;
 
                     Vector3D worldCenter = Vector3D.Transform((Vector3D)b.LocalCenter, gridWorld);
                     Vector3 relPos = (Vector3)(worldCenter - camPos);
@@ -807,7 +809,7 @@ namespace SESensorView.Rendering
                     w.Translation = relPos;
 
                     // Store transposed 3x4 affine rows so HLSL dot(float4(localPos, 1), RowN) transforms in 3 dots
-                    _heatmapCpuScratch[i] = new HeatmapInstance
+                    _heatmapCpuScratch[written++] = new HeatmapInstance
                     {
                         Row0 = new Vector4(w.M11, w.M21, w.M31, w.M41),
                         Row1 = new Vector4(w.M12, w.M22, w.M32, w.M42),
@@ -815,6 +817,10 @@ namespace SESensorView.Rendering
                         Color = b.Color
                     };
                 }
+
+                count = written;
+                if (count <= 0)
+                    return;
 
                 DeviceContext ctx = rc.DeviceContext;
                 DataBox db = ctx.MapSubresource(_heatmapInstVb, 0, MapMode.WriteDiscard, SharpDX.Direct3D11.MapFlags.None);
