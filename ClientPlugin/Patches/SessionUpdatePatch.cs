@@ -2,6 +2,7 @@ using System;
 using HarmonyLib;
 using Sandbox.Game.World;
 using SESensorView.Core;
+using SESensorView.Replay;
 using VRage.Library.Utils;
 
 namespace SESensorView.Patches
@@ -40,6 +41,7 @@ namespace SESensorView.Patches
                 ClientMpSync.UpdateTick();
                 TrackManager.UpdateSimulationTick();
                 DamageHeatmapManager.UpdateSimulationTick();
+                ReplayRecorder.UpdateSimulationTick();
             }
             catch (Exception ex)
             {
@@ -55,6 +57,7 @@ namespace SESensorView.Patches
             TimeControl.Reset();
             TrackManager.ResetSession();
             DamageHeatmapManager.ResetSession();
+            ReplayRecorder.ResetSession();
         }
     }
 }

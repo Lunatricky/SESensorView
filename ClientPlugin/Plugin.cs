@@ -6,6 +6,7 @@ using Sandbox.Game.World;
 using Sandbox.Graphics.GUI;
 using SESensorView.Core;
 using SESensorView.Rendering;
+using SESensorView.Replay;
 using SESensorView.UI;
 using VRage.Input;
 using VRage.Plugins;
@@ -107,6 +108,10 @@ namespace SESensorView
                 Config.Save();
                 Log.Hud(cfg.XRayMode ? "X-Ray Mode ON (see-through)" : "X-Ray Mode OFF (terrain occluded)", 1800);
             }
+            else if (input.IsNewKeyPressed(cfg.ToggleRecordKey))
+            {
+                ReplayRecorder.ToggleRecording();
+            }
             else if (input.IsNewKeyPressed(cfg.ToggleHeatmapKey))
             {
                 cfg.ShowDamageHeatmap = !cfg.ShowDamageHeatmap;
@@ -155,6 +160,7 @@ namespace SESensorView
                 TimeControl.Reset();
                 TrackManager.ResetSession();
                 DamageHeatmapManager.ResetSession();
+                ReplayRecorder.ResetSession();
                 Config.Save();
             }
             catch (Exception ex)

@@ -12,7 +12,7 @@ namespace SESensorView.UI
     internal sealed class ConfigScreen : MyGuiScreenBase
     {
         public ConfigScreen()
-            : base(new Vector2(0.5f, 0.5f), MyGuiConstants.SCREEN_BACKGROUND_COLOR, new Vector2(0.56f, 0.86f), false, null, MySandboxGame.Config.UIBkOpacity, MySandboxGame.Config.UIOpacity)
+            : base(new Vector2(0.5f, 0.5f), MyGuiConstants.SCREEN_BACKGROUND_COLOR, new Vector2(0.58f, 0.92f), false, null, MySandboxGame.Config.UIBkOpacity, MySandboxGame.Config.UIOpacity)
         {
             EnabledBackgroundFade = true;
             CloseButtonEnabled = true;
@@ -29,8 +29,8 @@ namespace SESensorView.UI
 
             AddCaption("Sensor View Settings", Vector4.One, new Vector2(0f, 0.003f));
 
-            float y = -0.38f;
-            const float step = 0.037f;
+            float y = -0.405f;
+            const float step = 0.0335f;
             const float leftX = -0.24f;
             const float checkX = 0.17f;
 
@@ -45,6 +45,8 @@ namespace SESensorView.UI
             AddCheckboxRow("Velocity Vector Lines", leftX, checkX, y, cfg.ShowVelocityVectors, v => cfg.ShowVelocityVectors = v); y += step;
             AddCheckboxRow("Track Vanilla Rockets", leftX, checkX, y, cfg.TrackVanillaMissiles, v => cfg.TrackVanillaMissiles = v); y += step;
             AddCheckboxRow("Use Torch Server Track Sync (MP)", leftX, checkX, y, cfg.UseServerSync, v => cfg.UseServerSync = v); y += step;
+            AddCheckboxRow("Auto-Record Replays in Single-Player", leftX, checkX, y, cfg.AutoRecordInSp, v => cfg.AutoRecordInSp = v); y += step;
+            AddCheckboxRow("Replay Outer-Hull Proxy Meshes", leftX, checkX, y, cfg.IncludeReplayProxyMeshes, v => cfg.IncludeReplayProxyMeshes = v); y += step;
             AddCheckboxRow("Small Grids Only (Missiles / Fighters)", leftX, checkX, y, cfg.TrackFilter == GridTrackFilter.SmallGridsOnly, v =>
             {
                 cfg.TrackFilter = v ? GridTrackFilter.SmallGridsOnly : GridTrackFilter.AllMovingGrids;
@@ -53,16 +55,17 @@ namespace SESensorView.UI
             AddSliderRow("Min Speed (m/s)", leftX, 0.06f, y, 0f, 50f, cfg.MinSpeedMetersPerSec, true, v => cfg.MinSpeedMetersPerSec = v); y += step;
             AddSliderRow("Trail Lifetime (s)", leftX, 0.06f, y, 10f, 300f, cfg.TrailLifetimeSeconds, true, v => cfg.TrailLifetimeSeconds = v); y += step;
             AddSliderRow("Trail Thickness", leftX, 0.06f, y, 0.05f, 1.5f, cfg.TrailThickness, false, v => cfg.TrailThickness = v); y += step;
-            AddSliderRow("Telemetry Range (m)", leftX, 0.06f, y, 500f, 30000f, cfg.MaxTelemetryDistanceMeters, true, v => cfg.MaxTelemetryDistanceMeters = v); y += step + 0.012f;
+            AddSliderRow("Telemetry Range (m)", leftX, 0.06f, y, 500f, 30000f, cfg.MaxTelemetryDistanceMeters, true, v => cfg.MaxTelemetryDistanceMeters = v); y += step;
+            AddSliderRow("Replay Rate (Hz)", leftX, 0.06f, y, 15f, 60f, cfg.ReplayRecordRateHz, true, v => cfg.ReplayRecordRateHz = (int)Math.Round(v)); y += step + 0.010f;
 
             Controls.Add(new MyGuiControlLabel(
                 position: new Vector2(0f, y),
-                text: "Hotkeys (Ctrl+Alt+): V Toggle | X X-Ray | H Heatmap | C Clear | -/+ Speed | P Pause | . Step",
+                text: "Hotkeys (Ctrl+Alt+): V Overlay | X X-Ray | H Heatmap | R Rec | C Clear | -/+ Speed | P Pause | . Step",
                 textScale: 0.56f,
                 font: MyFontEnum.Blue,
                 originAlign: MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER));
 
-            float btnY = 0.375f;
+            float btnY = 0.405f;
             Controls.Add(new MyGuiControlButton(
                 position: new Vector2(-0.11f, btnY),
                 text: new StringBuilder("Clear All"),

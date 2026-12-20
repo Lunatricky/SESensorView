@@ -78,6 +78,7 @@ namespace SESensorView.Core
         public static IReadOnlyList<ImpactMarker> ActiveImpacts => Impacts;
         public static GridRenderSnapshot[] RenderSnapshots => _renderSnapshots;
         public static double CurrentSimTime => _simTimeSeconds;
+        public static event Action<long, Vector3D, float, SensorRelation> OnImpactRecorded;
 
         private static uint[] CollectRenderObjectIds(MyCubeGrid grid)
         {
@@ -418,6 +419,7 @@ namespace SESensorView.Core
                 Relation = track.Relation,
                 SimTimeSeconds = _simTimeSeconds
             });
+            OnImpactRecorded?.Invoke(track.EntityId, pos, track.Speed, track.Relation);
             if (Impacts.Count > 128)
                 Impacts.RemoveAt(0);
         }
