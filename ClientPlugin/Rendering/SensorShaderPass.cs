@@ -705,12 +705,35 @@ namespace SESensorView.Rendering
                 if (_heatmapCpuScratch.Length < count)
                     _heatmapCpuScratch = new HeatmapInstance[Math.Max(count, _heatmapCpuScratch.Length * 2)];
 
+                uint cachedRoId = uint.MaxValue;
+                MatrixD cachedGridWorld = MatrixD.Identity;
+
                 for (int i = 0; i < count; i++)
                 {
                     HeatmapBoxSnapshot b = boxes[i];
-                    Vector3 relPos = (Vector3)(b.WorldMatrix.Translation - camPos);
+                    MatrixD gridWorld;
+
+                    if (b.GridRenderObjectId != uint.MaxValue)
+                    {
+                        if (b.GridRenderObjectId != cachedRoId)
+                        {
+                            cachedRoId = b.GridRenderObjectId;
+                            MyActor actor = MyIDTracker<MyActor>.FindByID(cachedRoId);
+                            cachedGridWorld = (actor != null && !actor.IsDestroyed)
+                                ? actor.WorldMatrix
+                                : b.FallbackWorldMatrix;
+                        }
+                        gridWorld = cachedGridWorld;
+                    }
+                    else
+                    {
+                        gridWorld = b.FallbackWorldMatrix;
+                    }
+
+                    Vector3D worldCenter = Vector3D.Transform((Vector3D)b.LocalCenter, gridWorld);
+                    Vector3 relPos = (Vector3)(worldCenter - camPos);
                     Matrix scale = Matrix.CreateScale(b.HalfExtents * 2.0f);
-                    Matrix rot = (Matrix)b.WorldMatrix.GetOrientation();
+                    Matrix rot = (Matrix)gridWorld.GetOrientation();
                     Matrix w = scale * rot;
                     w.Translation = relPos;
 

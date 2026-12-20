@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using Sandbox.Game.Entities;
 using Sandbox.Game.Entities.Cube;
+using Sandbox.Game.GameSystems;
 using Sandbox.Game.World;
 using VRage.Game.Entity;
+using VRage.Game.ModAPI;
 using VRageMath;
 
 namespace SESensorView.Core
@@ -17,14 +19,17 @@ namespace SESensorView.Core
 
     internal struct HeatmapBoxSnapshot
     {
-        public MatrixD WorldMatrix;
+        public uint GridRenderObjectId;
+        public Vector3 LocalCenter;
         public Vector3 HalfExtents;
+        public MatrixD FallbackWorldMatrix;
         public Vector4 Color;
     }
 
     internal static class DamageHeatmapManager
     {
         private const int MaxHeatmapBoxes = 4096;
+        private const int NeighborScanRadius = 2;
         private const double FixedDt = 1.0 / 60.0;
 
         private static readonly Vector4 LightColor = new Vector4(1.00f, 0.92f, 0.15f, 0.85f);     // Yellow
@@ -57,6 +62,7 @@ namespace SESensorView.Core
 
         private static volatile HeatmapBoxSnapshot[] _renderSnapshots = new HeatmapBoxSnapshot[0];
         private static bool _globalHooked;
+        private static bool _damageSystemHooked;
         private static double _simTimeSeconds;
         private static int _destroyedCount;
         private static int _heavyCount;
@@ -100,12 +106,15 @@ namespace SESensorView.Core
                 {
                     GridDamageState state = kv.Value;
                     MyCubeGrid grid = state.Grid;
+                    uint gridRoId = uint.MaxValue;
+
                     if (grid != null && !grid.Closed && !grid.MarkedForClose)
                     {
                         state.LastWorldMatrix = grid.WorldMatrix;
+                        gridRoId = GetPrimaryRenderObjectId(grid);
                     }
 
-                    MatrixD gridWorld = state.LastWorldMatrix;
+                    MatrixD fallbackWorld = state.LastWorldMatrix;
                     ExpiredKeys.Clear();
 
                     foreach (KeyValuePair<Vector3I, BlockDamageEntry> ekv in state.Entries)
@@ -135,13 +144,12 @@ namespace SESensorView.Core
                                 : (entry.Severity == DamageSeverity.Heavy ? HeavyColor : LightColor);
                             col.W *= fade;
 
-                            MatrixD boxWorld = gridWorld;
-                            boxWorld.Translation = Vector3D.Transform((Vector3D)entry.LocalCenter, gridWorld);
-
                             SnapshotScratch.Add(new HeatmapBoxSnapshot
                             {
-                                WorldMatrix = boxWorld,
+                                GridRenderObjectId = gridRoId,
+                                LocalCenter = entry.LocalCenter,
                                 HalfExtents = entry.HalfExtents,
+                                FallbackWorldMatrix = fallbackWorld,
                                 Color = col
                             });
                         }
@@ -172,8 +180,32 @@ namespace SESensorView.Core
             }
         }
 
+        private static uint GetPrimaryRenderObjectId(MyCubeGrid grid)
+        {
+            if (grid == null || grid.Render == null)
+                return uint.MaxValue;
+
+            uint[] ids = grid.Render.RenderObjectIDs;
+            if (ids == null)
+                return uint.MaxValue;
+
+            for (int i = 0; i < ids.Length; i++)
+            {
+                if (ids[i] != uint.MaxValue)
+                    return ids[i];
+            }
+
+            return uint.MaxValue;
+        }
+
         private static void EnsureHooks()
         {
+            if (!_damageSystemHooked && MyDamageSystem.Static != null)
+            {
+                _damageSystemHooked = true;
+                MyDamageSystem.Static.RegisterAfterDamageHandler(50, OnAfterDamageApplied);
+            }
+
             if (_globalHooked)
                 return;
 
@@ -192,6 +224,23 @@ namespace SESensorView.Core
                         HookGrid(grid);
                 }
             }
+        }
+
+        private static void OnAfterDamageApplied(object target, MyDamageInformation info)
+        {
+            var block = target as MySlimBlock;
+            if (block == null)
+                return;
+
+            MyCubeGrid grid = block.CubeGrid;
+            if (grid == null || grid.Closed || grid.MarkedForClose || grid.IsPreview)
+                return;
+
+            MySession session = MySession.Static;
+            if (session == null || session.IsUnloading)
+                return;
+
+            EvaluateBlockAndNeighbors(grid, block, scanNeighbors: true);
         }
 
         private static void OnEntityAdded(MyEntity entity)
@@ -254,26 +303,78 @@ namespace SESensorView.Core
             if (session == null || session.IsUnloading)
                 return;
 
+            EvaluateBlockAndNeighbors(grid, block, scanNeighbors: false);
+        }
+
+        private static void EvaluateBlockAndNeighbors(MyCubeGrid grid, MySlimBlock centerBlock, bool scanNeighbors)
+        {
+            lock (SyncLock)
+            {
+                EvaluateSingleBlockLocked(grid, centerBlock);
+
+                if (scanNeighbors)
+                    ScanNeighborsLocked(grid, centerBlock.Position);
+            }
+        }
+
+        private static void EvaluateSingleBlockLocked(MyCubeGrid grid, MySlimBlock block)
+        {
+            if (block == null)
+                return;
+
             float maxInt = block.MaxIntegrity;
             float ratio = maxInt > 0f ? block.Integrity / maxInt : 1f;
             bool deformed = block.HasDeformation;
 
-            lock (SyncLock)
+            if (block.Integrity <= 0f || block.IsDestroyed)
             {
-                if (ratio >= 0.99f && !deformed)
-                {
-                    GridDamageState existing;
-                    if (GridStates.TryGetValue(grid.EntityId, out existing))
-                    {
-                        BlockDamageEntry cur;
-                        if (existing.Entries.TryGetValue(block.Position, out cur) && cur.Severity != DamageSeverity.Destroyed)
-                            existing.Entries.Remove(block.Position);
-                    }
-                    return;
-                }
+                UpsertBlockLocked(grid, block, DamageSeverity.Destroyed);
+                return;
+            }
 
-                DamageSeverity sev = ratio < 0.60f ? DamageSeverity.Heavy : DamageSeverity.Light;
-                UpsertBlockLocked(grid, block, sev);
+            if (ratio >= 0.99f && !deformed)
+            {
+                GridDamageState existing;
+                if (GridStates.TryGetValue(grid.EntityId, out existing))
+                {
+                    BlockDamageEntry cur;
+                    if (existing.Entries.TryGetValue(block.Position, out cur) && cur.Severity != DamageSeverity.Destroyed)
+                        existing.Entries.Remove(block.Position);
+                }
+                return;
+            }
+
+            DamageSeverity sev = ratio < 0.60f ? DamageSeverity.Heavy : DamageSeverity.Light;
+            UpsertBlockLocked(grid, block, sev);
+        }
+
+        private static void ScanNeighborsLocked(MyCubeGrid grid, Vector3I center)
+        {
+            if (grid == null || grid.Closed || grid.MarkedForClose)
+                return;
+
+            for (int dx = -NeighborScanRadius; dx <= NeighborScanRadius; dx++)
+            {
+                for (int dy = -NeighborScanRadius; dy <= NeighborScanRadius; dy++)
+                {
+                    for (int dz = -NeighborScanRadius; dz <= NeighborScanRadius; dz++)
+                    {
+                        if (dx == 0 && dy == 0 && dz == 0)
+                            continue;
+
+                        MySlimBlock nb = grid.GetCubeBlock(new Vector3I(center.X + dx, center.Y + dy, center.Z + dz));
+                        if (nb == null || nb.IsDestroyed)
+                            continue;
+
+                        float maxInt = nb.MaxIntegrity;
+                        float ratio = maxInt > 0f ? nb.Integrity / maxInt : 1f;
+                        if (ratio < 0.99f || nb.HasDeformation)
+                        {
+                            DamageSeverity sev = ratio < 0.60f ? DamageSeverity.Heavy : DamageSeverity.Light;
+                            UpsertBlockLocked(grid, nb, sev);
+                        }
+                    }
+                }
             }
         }
 
@@ -293,6 +394,7 @@ namespace SESensorView.Core
             lock (SyncLock)
             {
                 UpsertBlockLocked(grid, block, DamageSeverity.Destroyed);
+                ScanNeighborsLocked(grid, block.Position);
             }
         }
 
@@ -372,6 +474,8 @@ namespace SESensorView.Core
 
         public static void ResetSession()
         {
+            _damageSystemHooked = false;
+
             if (_globalHooked)
             {
                 _globalHooked = false;
