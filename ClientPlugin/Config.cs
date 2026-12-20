@@ -28,6 +28,8 @@ namespace SESensorView
         public bool ShowDamageHeatmap { get; set; } = true;
         public bool ShowVelocityVectors { get; set; } = true;
         public bool TrackVanillaMissiles { get; set; } = true;
+        public bool TrackBallistics { get; set; } = true;
+        public bool IndividualBulletsInSlowMo { get; set; } = true;
         public bool UseServerSync { get; set; } = true;
 
         // Tracking filters & impact triggers (B1)

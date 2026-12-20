@@ -12,7 +12,7 @@ namespace SESensorView.UI
     internal sealed class ConfigScreen : MyGuiScreenBase
     {
         public ConfigScreen()
-            : base(new Vector2(0.5f, 0.5f), MyGuiConstants.SCREEN_BACKGROUND_COLOR, new Vector2(0.56f, 0.86f), false, null, MySandboxGame.Config.UIBkOpacity, MySandboxGame.Config.UIOpacity)
+            : base(new Vector2(0.5f, 0.5f), MyGuiConstants.SCREEN_BACKGROUND_COLOR, new Vector2(0.58f, 0.90f), false, null, MySandboxGame.Config.UIBkOpacity, MySandboxGame.Config.UIOpacity)
         {
             EnabledBackgroundFade = true;
             CloseButtonEnabled = true;
@@ -29,8 +29,8 @@ namespace SESensorView.UI
 
             AddCaption("Sensor View Settings", Vector4.One, new Vector2(0f, 0.003f));
 
-            float y = -0.38f;
-            const float step = 0.037f;
+            float y = -0.395f;
+            const float step = 0.0345f;
             const float leftX = -0.24f;
             const float checkX = 0.17f;
 
@@ -44,6 +44,8 @@ namespace SESensorView.UI
             AddCheckboxRow("Post-Hit Damage Heatmap (Ctrl+Alt+H)", leftX, checkX, y, cfg.ShowDamageHeatmap, v => cfg.ShowDamageHeatmap = v); y += step;
             AddCheckboxRow("Velocity Vector Lines", leftX, checkX, y, cfg.ShowVelocityVectors, v => cfg.ShowVelocityVectors = v); y += step;
             AddCheckboxRow("Track Vanilla Rockets", leftX, checkX, y, cfg.TrackVanillaMissiles, v => cfg.TrackVanillaMissiles = v); y += step;
+            AddCheckboxRow("Track Ballistic Projectiles (Bullets/Shells)", leftX, checkX, y, cfg.TrackBallistics, v => cfg.TrackBallistics = v); y += step;
+            AddCheckboxRow("Per-Bullet Labels in Slow-Mo / Pause", leftX, checkX, y, cfg.IndividualBulletsInSlowMo, v => cfg.IndividualBulletsInSlowMo = v); y += step;
             AddCheckboxRow("Use Torch Server Track Sync (MP)", leftX, checkX, y, cfg.UseServerSync, v => cfg.UseServerSync = v); y += step;
             AddCheckboxRow("Small Grids Only (Missiles / Fighters)", leftX, checkX, y, cfg.TrackFilter == GridTrackFilter.SmallGridsOnly, v =>
             {
@@ -62,7 +64,7 @@ namespace SESensorView.UI
                 font: MyFontEnum.Blue,
                 originAlign: MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER));
 
-            float btnY = 0.375f;
+            float btnY = 0.395f;
             Controls.Add(new MyGuiControlButton(
                 position: new Vector2(-0.11f, btnY),
                 text: new StringBuilder("Clear All"),
@@ -70,6 +72,7 @@ namespace SESensorView.UI
                 {
                     TrackManager.Clear();
                     DamageHeatmapManager.Clear();
+                    BallisticTracker.Clear();
                     Log.Hud("Trails & heatmap cleared", 1500);
                 }));
 

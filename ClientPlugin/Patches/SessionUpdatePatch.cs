@@ -40,6 +40,7 @@ namespace SESensorView.Patches
                 ClientMpSync.UpdateTick();
                 TrackManager.UpdateSimulationTick();
                 DamageHeatmapManager.UpdateSimulationTick();
+                BallisticTracker.UpdateSimulationTick();
             }
             catch (Exception ex)
             {
@@ -55,6 +56,7 @@ namespace SESensorView.Patches
             TimeControl.Reset();
             TrackManager.ResetSession();
             DamageHeatmapManager.ResetSession();
+            BallisticTracker.ResetSession();
         }
     }
 }

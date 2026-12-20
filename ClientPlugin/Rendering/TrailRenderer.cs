@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Sandbox.Game.World;
 using SESensorView.Core;
 using VRage.Game;
@@ -109,6 +109,91 @@ namespace SESensorView.Rendering
                     MyRenderProxy.DebugDrawLine3D(m.Position - Vector3D.UnitX * arm, m.Position + Vector3D.UnitX * arm, cross, cross, depthRead, false);
                     MyRenderProxy.DebugDrawLine3D(m.Position - Vector3D.UnitY * arm, m.Position + Vector3D.UnitY * arm, cross, cross, depthRead, false);
                     MyRenderProxy.DebugDrawLine3D(m.Position - Vector3D.UnitZ * arm, m.Position + Vector3D.UnitZ * arm, cross, cross, depthRead, false);
+                }
+            }
+
+            if (cfg.TrackBallistics)
+            {
+                DrawBallisticTrails(cfg, now, maxAge, depthRead, blendType);
+            }
+        }
+
+        private static void DrawBallisticTrails(
+            Config cfg,
+            double now,
+            float maxAge,
+            bool depthRead,
+            MyBillboard.BlendTypeEnum blendType)
+        {
+            if (cfg.ShowTrails)
+            {
+                var tracks = BallisticTracker.ActiveTracks;
+                float lightMaxAge = Math.Min(maxAge, 12.0f);
+
+                for (int t = 0; t < tracks.Count; t++)
+                {
+                    BallisticTrack bt = tracks[t];
+                    int ptCount = bt.Points.Count;
+                    if (ptCount < 2)
+                        continue;
+
+                    float age = (float)(now - bt.LastSeenSimTime);
+                    float life = bt.IsHeavy ? maxAge : lightMaxAge;
+                    float fade = MathHelper.Clamp(1.0f - (age / life), 0.08f, 1.0f);
+
+                    Vector4 baseCol = RelationHelper.GetVector4Color(bt.Relation, 1.0f);
+                    float alpha = fade * (bt.IsHeavy ? 0.92f : 0.62f);
+                    Vector4 segCol = new Vector4(baseCol.X, baseCol.Y, baseCol.Z, alpha);
+                    float thickness = cfg.TrailThickness * (bt.IsHeavy ? 0.52f : 0.22f);
+
+                    for (int i = 1; i < ptCount; i++)
+                    {
+                        Vector3D a = bt.Points[i - 1];
+                        Vector3D b = bt.Points[i];
+                        Vector3D delta = b - a;
+                        double len = delta.Length();
+                        if (len < 0.05)
+                            continue;
+
+                        Vector3 dir = (Vector3)(delta / len);
+                        MyTransparentGeometry.AddLineBillboard(
+                            TrailMaterial,
+                            segCol,
+                            a,
+                            dir,
+                            (float)len,
+                            thickness,
+                            blendType,
+                            -1,
+                            bt.IsHeavy ? 2.2f : 1.5f);
+                    }
+                }
+            }
+
+            if (cfg.ShowImpactMarkers)
+            {
+                var impacts = BallisticTracker.ActiveImpacts;
+                float lightMaxAge = Math.Min(maxAge, 12.0f);
+
+                for (int i = 0; i < impacts.Count; i++)
+                {
+                    BallisticImpact imp = impacts[i];
+                    float age = (float)(now - imp.SimTimeSeconds);
+                    float life = imp.IsHeavy ? maxAge : lightMaxAge;
+                    float alpha = MathHelper.Clamp(1.0f - (age / life), 0.12f, 0.95f);
+                    Color c = RelationHelper.GetColor(imp.Relation);
+                    Color faded = new Color(c.R, c.G, c.B, (byte)(alpha * 255f));
+
+                    double arm = imp.IsHeavy ? 1.1 : 0.35;
+                    Vector3D p = imp.Position;
+                    MyRenderProxy.DebugDrawLine3D(p - Vector3D.UnitX * arm, p + Vector3D.UnitX * arm, faded, faded, depthRead, false);
+                    MyRenderProxy.DebugDrawLine3D(p - Vector3D.UnitY * arm, p + Vector3D.UnitY * arm, faded, faded, depthRead, false);
+                    MyRenderProxy.DebugDrawLine3D(p - Vector3D.UnitZ * arm, p + Vector3D.UnitZ * arm, faded, faded, depthRead, false);
+
+                    if (imp.IsHeavy)
+                    {
+                        MyRenderProxy.DebugDrawSphere(p, 0.65f, c, alpha * 0.35f, depthRead, true, true, false);
+                    }
                 }
             }
         }
