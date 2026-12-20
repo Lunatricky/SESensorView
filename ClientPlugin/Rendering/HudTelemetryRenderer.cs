@@ -97,7 +97,12 @@ namespace SESensorView.Rendering
             }
 
             if (Candidates.Count == 0)
+            {
+                // Ballistic labels must still draw when no grids/missiles are tracked
+                if (cfg.TrackBallistics)
+                    DrawBallisticLabels(camPos, camFwd, maxDistSq, cfg);
                 return;
+            }
 
             // Nearest targets first so clutter cap keeps the most relevant callouts
             Candidates.Sort((a, b) => a.Distance.CompareTo(b.Distance));

@@ -142,9 +142,9 @@ namespace SESensorView.Rendering
                     float fade = MathHelper.Clamp(1.0f - (age / life), 0.08f, 1.0f);
 
                     Vector4 baseCol = RelationHelper.GetVector4Color(bt.Relation, 1.0f);
-                    float alpha = fade * (bt.IsHeavy ? 0.92f : 0.62f);
+                    float alpha = fade * (bt.IsHeavy ? 0.92f : 0.85f);
                     Vector4 segCol = new Vector4(baseCol.X, baseCol.Y, baseCol.Z, alpha);
-                    float thickness = cfg.TrailThickness * (bt.IsHeavy ? 0.52f : 0.22f);
+                    float thickness = Math.Max(bt.IsHeavy ? 0.2f : 0.12f, cfg.TrailThickness * (bt.IsHeavy ? 0.52f : 0.4f));
 
                     for (int i = 1; i < ptCount; i++)
                     {
@@ -184,7 +184,7 @@ namespace SESensorView.Rendering
                     Color c = RelationHelper.GetColor(imp.Relation);
                     Color faded = new Color(c.R, c.G, c.B, (byte)(alpha * 255f));
 
-                    double arm = imp.IsHeavy ? 1.1 : 0.35;
+                    double arm = imp.IsHeavy ? 1.1 : 0.6;
                     Vector3D p = imp.Position;
                     MyRenderProxy.DebugDrawLine3D(p - Vector3D.UnitX * arm, p + Vector3D.UnitX * arm, faded, faded, depthRead, false);
                     MyRenderProxy.DebugDrawLine3D(p - Vector3D.UnitY * arm, p + Vector3D.UnitY * arm, faded, faded, depthRead, false);

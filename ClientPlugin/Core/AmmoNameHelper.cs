@@ -23,7 +23,7 @@ namespace SESensorView.Core
             { "AutocannonShell", "Autocannon Shell" },
             { "Missile", "Rocket" },
             { "MissileHoming", "Homing Rocket" },
-            { "Torpedo", "Torpedo" },
+            { "Torpedo", "Standard Torpedo" },
             { "Torpedo_Heavy", "Heavy Torpedo" },
             { "Torpedo_Seeking", "Seeking Torpedo" },
             { "Torpedo_Piercing", "Piercing Torpedo" },
@@ -44,6 +44,31 @@ namespace SESensorView.Core
 
         private static readonly Dictionary<MyDefinitionId, string> Cache = new Dictionary<MyDefinitionId, string>();
         private static Dictionary<MyDefinitionId, string> _magNames;
+
+        private static readonly Dictionary<MyDefinitionId, string> MagCache = new Dictionary<MyDefinitionId, string>();
+
+        /// <summary>
+        /// Missiles/torpedoes: vanilla ammo subtypes map to fixed names; otherwise prefer the fired
+        /// magazine's name, since modded magazines can share a single base ammo definition.
+        /// </summary>
+        public static string ResolveMissile(MyDefinitionBase ammoDef, MyDefinitionBase magDef, string fallback)
+        {
+            if (magDef == null || ammoDef == null || Vanilla.ContainsKey(ammoDef.Id.SubtypeName ?? string.Empty))
+                return Resolve(ammoDef, fallback);
+
+            string name;
+            if (MagCache.TryGetValue(magDef.Id, out name))
+                return name;
+
+            name = !string.IsNullOrEmpty(magDef.DisplayNameText) ? Trim(magDef.DisplayNameText) : null;
+            if (string.IsNullOrEmpty(name))
+                name = Resolve(ammoDef, fallback);
+            else if (name.Length > 28)
+                name = name.Substring(0, 28);
+
+            MagCache[magDef.Id] = name;
+            return name;
+        }
 
         public static string Resolve(MyDefinitionBase ammoDef, string fallback)
         {
@@ -122,6 +147,7 @@ namespace SESensorView.Core
         public static void Clear()
         {
             Cache.Clear();
+            MagCache.Clear();
             _magNames = null;
         }
     }

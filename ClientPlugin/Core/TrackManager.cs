@@ -217,7 +217,7 @@ namespace SESensorView.Core
                     float speed = (float)vel.Length();
                     SensorRelation rel = RelationHelper.ClassifyOwner(missile.Owner, localPlayerId);
 
-                    UpdateTrack(missile.EntityId, AmmoNameHelper.Resolve(missile.AmmoDefinition, "Rocket"), true, true, false, rel, pos, vel, speed, 1, cfg);
+                    UpdateTrack(missile.EntityId, AmmoNameHelper.ResolveMissile(missile.AmmoDefinition, missile.AmmoMagazineDefinition, "Rocket"), true, true, false, rel, pos, vel, speed, 1, cfg);
                     SeenThisTick.Add(missile.EntityId);
                 }
             }
@@ -354,6 +354,9 @@ namespace SESensorView.Core
             }
             else
             {
+                if (!ReferenceEquals(track.Name, name))
+                    track.Name = name;
+
                 // B1: Custom PB missile impact detection (sudden deceleration OR block-count drop while moving)
                 if (!isFromServer && isSmallGrid && !isVanillaMissile &&
                     (_simTimeSeconds - track.LastImpactEventSimTime) >= ImpactCooldownSeconds)
