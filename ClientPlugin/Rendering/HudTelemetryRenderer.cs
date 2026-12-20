@@ -78,74 +78,85 @@ namespace SESensorView.Rendering
             DrawTimeControlBanner();
 
             Config cfg = Config.Current;
-            if (cfg.Enabled && cfg.ShowDamageHeatmap)
+            if (!cfg.Enabled)
+                return;
+
+            if (cfg.ShowDamageHeatmap)
                 DrawDamageHeatmapBanner();
 
-            if (!cfg.Enabled || !cfg.ShowTelemetry)
+            if (!cfg.ShowTelemetry && !cfg.ShowTargetLocks && !cfg.ShowCpaMissDistance)
                 return;
 
             var cam = MySector.MainCamera;
             Vector3D camPos = cam.Position;
             Vector3D camFwd = cam.ForwardVector;
             double maxDistSq = (double)cfg.MaxTelemetryDistanceMeters * cfg.MaxTelemetryDistanceMeters;
-
-            Candidates.Clear();
-            foreach (TrackedObject track in TrackManager.ActiveTracks)
-            {
-                if (!track.IsAlive)
-                    continue;
-
-                Vector3D worldPos = track.LastPosition;
-                Vector3D toTarget = worldPos - camPos;
-                double distSq = toTarget.LengthSquared();
-                if (distSq > maxDistSq || distSq < 4.0)
-                    continue;
-
-                // Must be in front of the camera
-                if (Vector3D.Dot(toTarget, camFwd) <= 0.0)
-                    continue;
-
-                Vector3D ndc = cam.WorldToScreen(ref worldPos);
-                if (ndc.Z < 0.0 || ndc.Z > 1.0)
-                    continue;
-
-                if (ndc.X < -0.98 || ndc.X > 0.98 || ndc.Y < -0.98 || ndc.Y > 0.98)
-                    continue;
-
-                float normX = (float)((ndc.X + 1.0) * 0.5);
-                float normY = (float)((1.0 - ndc.Y) * 0.5);
-
-                Candidates.Add(new LabelCandidate
-                {
-                    Track = track,
-                    Distance = Math.Sqrt(distSq),
-                    ScreenNorm = new Vector2(normX, normY)
-                });
-            }
-
-            if (Candidates.Count == 0)
-            {
-                // Ballistic labels must still draw when no grids/missiles are tracked
-                if (cfg.TrackBallistics)
-                    DrawBallisticLabels(camPos, camFwd, maxDistSq, cfg);
-                return;
-            }
-
-            // Nearest targets first so clutter cap keeps the most relevant callouts
-            Candidates.Sort((a, b) => a.Distance.CompareTo(b.Distance));
-
-            int maxLabels = Math.Min(Candidates.Count, cfg.MaxTelemetryLabels);
             double now = TrackManager.CurrentSimTime;
-            float scale = cfg.TelemetryTextScale;
 
-            for (int i = 0; i < maxLabels; i++)
+            if (cfg.ShowTelemetry)
             {
-                DrawTelemetryBox(Candidates[i], now, scale);
+                Candidates.Clear();
+                foreach (TrackedObject track in TrackManager.ActiveTracks)
+                {
+                    if (!track.IsAlive)
+                        continue;
+
+                    Vector3D worldPos = track.LastPosition;
+                    Vector3D toTarget = worldPos - camPos;
+                    double distSq = toTarget.LengthSquared();
+                    if (distSq > maxDistSq || distSq < 4.0)
+                        continue;
+
+                    // Must be in front of the camera
+                    if (Vector3D.Dot(toTarget, camFwd) <= 0.0)
+                        continue;
+
+                    Vector3D ndc = cam.WorldToScreen(ref worldPos);
+                    if (ndc.Z < 0.0 || ndc.Z > 1.0)
+                        continue;
+
+                    if (ndc.X < -0.98 || ndc.X > 0.98 || ndc.Y < -0.98 || ndc.Y > 0.98)
+                        continue;
+
+                    float normX = (float)((ndc.X + 1.0) * 0.5);
+                    float normY = (float)((1.0 - ndc.Y) * 0.5);
+
+                    Candidates.Add(new LabelCandidate
+                    {
+                        Track = track,
+                        Distance = Math.Sqrt(distSq),
+                        ScreenNorm = new Vector2(normX, normY)
+                    });
+                }
+
+                if (Candidates.Count > 0)
+                {
+                    // Nearest targets first so clutter cap keeps the most relevant callouts
+                    Candidates.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+
+                    int maxLabels = Math.Min(Candidates.Count, cfg.MaxTelemetryLabels);
+                    float scale = cfg.TelemetryTextScale;
+
+                    for (int i = 0; i < maxLabels; i++)
+                    {
+                        DrawTelemetryBox(Candidates[i], now, scale);
+                    }
+                }
+
+                if (cfg.TrackBallistics)
+                {
+                    DrawBallisticLabels(camPos, camFwd, maxDistSq, cfg);
+                }
             }
 
-            if (cfg.TrackBallistics)
+            if (cfg.ShowTargetLocks)
             {
-                DrawBallisticLabels(camPos, camFwd, maxDistSq, cfg);
+                DrawTargetLockLabels(camPos, camFwd, maxDistSq, cfg);
+            }
+
+            if (cfg.ShowCpaMissDistance)
+            {
+                DrawCpaLabels(camPos, camFwd, maxDistSq, now, cfg);
             }
         }
 
@@ -551,6 +562,141 @@ namespace SESensorView.Rendering
                 scale,
                 new Color(255, 165, 70, 255),
                 MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_TOP,
+                useFullClientArea: true);
+        }
+
+
+        private static void DrawTargetLockLabels(Vector3D camPos, Vector3D camFwd, double maxDistSq, Config cfg)
+        {
+            var cam = MySector.MainCamera;
+            if (cam == null)
+                return;
+
+            var locks = TacticalOverlayManager.ActiveLocks;
+            if (locks.Count == 0)
+                return;
+
+            float scale = Math.Max(0.46f, cfg.TelemetryTextScale * 0.90f);
+            Color mutualAccent = new Color(255, 100, 235, 255);
+
+            for (int i = 0; i < locks.Count; i++)
+            {
+                TargetLockEntry entry = locks[i];
+                Vector3D mid = (entry.SourcePos + entry.TargetPos) * 0.5;
+                Vector3D toMid = mid - camPos;
+                double distSq = toMid.LengthSquared();
+                if (distSq > maxDistSq || distSq < 4.0)
+                    continue;
+
+                if (Vector3D.Dot(toMid, camFwd) <= 0.0)
+                    continue;
+
+                Vector3D ndc = cam.WorldToScreen(ref mid);
+                if (ndc.Z < 0.0 || ndc.Z > 1.0)
+                    continue;
+
+                if (ndc.X < -0.96 || ndc.X > 0.96 || ndc.Y < -0.96 || ndc.Y > 0.96)
+                    continue;
+
+                double lockDist = Vector3D.Distance(entry.SourcePos, entry.TargetPos);
+                string distStr = lockDist >= 1000.0
+                    ? string.Format("{0:0.00} km", lockDist / 1000.0)
+                    : string.Format("{0:0} m", lockDist);
+
+                string src = Truncate(entry.SourceName, 14);
+                string tgt = Truncate(entry.TargetName, 14);
+                string text = entry.IsMutual
+                    ? string.Format("MUTUAL LOCK: {0} <-> {1} [{2}]", src, tgt, distStr)
+                    : string.Format("LOCK: {0} -> {1} [{2}]", src, tgt, distStr);
+
+                Color accent = entry.IsMutual ? mutualAccent : RelationHelper.GetColor(entry.SourceRelation);
+                Vector2 screenNorm = new Vector2((float)((ndc.X + 1.0) * 0.5), (float)((1.0 - ndc.Y) * 0.5));
+                DrawCompactPill(screenNorm, text, accent, new Color(12, 14, 20, 200), scale);
+            }
+        }
+
+        private static void DrawCpaLabels(Vector3D camPos, Vector3D camFwd, double maxDistSq, double now, Config cfg)
+        {
+            var cam = MySector.MainCamera;
+            if (cam == null)
+                return;
+
+            var events = TacticalOverlayManager.ActiveCpaEvents;
+            if (events.Count == 0)
+                return;
+
+            float scale = Math.Max(0.46f, cfg.TelemetryTextScale * 0.90f);
+
+            for (int i = 0; i < events.Count; i++)
+            {
+                CpaEvent ev = events[i];
+                Vector3D worldPos = ev.MissilePosAtCpa;
+                Vector3D toPt = worldPos - camPos;
+                double distSq = toPt.LengthSquared();
+                if (distSq > maxDistSq || distSq < 2.0)
+                    continue;
+
+                if (Vector3D.Dot(toPt, camFwd) <= 0.0)
+                    continue;
+
+                Vector3D ndc = cam.WorldToScreen(ref worldPos);
+                if (ndc.Z < 0.0 || ndc.Z > 1.0)
+                    continue;
+
+                if (ndc.X < -0.96 || ndc.X > 0.96 || ndc.Y < -0.96 || ndc.Y > 0.96)
+                    continue;
+
+                float age = (float)(now - ev.EventSimTimeSeconds);
+                float fade = MathHelper.Clamp(1.0f - (age / TacticalOverlayManager.CpaLifetimeSeconds), 0.25f, 1.0f);
+
+                string text = string.Format(
+                    "CPA: {0:0.0}m @ T+{1:0.1}s ({2})",
+                    ev.MissDistanceMeters,
+                    ev.FlightTimeAtCpaSeconds,
+                    Truncate(ev.MissileName, 14));
+
+                Color accent = new Color((byte)255, (byte)205, (byte)70, (byte)(fade * 255f));
+                Color bg = new Color((byte)14, (byte)14, (byte)18, (byte)(fade * 205f));
+                Vector2 screenNorm = new Vector2((float)((ndc.X + 1.0) * 0.5), (float)((1.0 - ndc.Y) * 0.5));
+                DrawCompactPill(screenNorm, text, accent, bg, scale);
+            }
+        }
+
+        private static void DrawCompactPill(Vector2 centerNorm, string text, Color accent, Color bg, float scale)
+        {
+            Vector2 size = MyGuiManager.MeasureString(MyFontEnum.White, text, scale);
+            float padX = 0.0045f;
+            float padY = 0.003f;
+            float boxW = size.X + padX * 2f + 0.002f;
+            float boxH = size.Y + padY * 2f;
+
+            Vector2 topLeft = new Vector2(centerNorm.X - boxW * 0.5f, centerNorm.Y - boxH * 0.5f);
+            topLeft.X = MathHelper.Clamp(topLeft.X, 0.005f, 0.995f - boxW);
+            topLeft.Y = MathHelper.Clamp(topLeft.Y, 0.005f, 0.995f - boxH);
+
+            MyGuiManager.DrawSpriteBatch(
+                BlankTexture,
+                topLeft,
+                new Vector2(boxW, boxH),
+                bg,
+                MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
+                useFullClientArea: true);
+
+            MyGuiManager.DrawSpriteBatch(
+                BlankTexture,
+                topLeft,
+                new Vector2(0.0022f, boxH),
+                accent,
+                MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
+                useFullClientArea: true);
+
+            MyGuiManager.DrawString(
+                MyFontEnum.White,
+                text,
+                new Vector2(topLeft.X + padX + 0.002f, topLeft.Y + padY),
+                scale,
+                accent,
+                MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
                 useFullClientArea: true);
         }
 

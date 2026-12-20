@@ -118,6 +118,7 @@ namespace SESensorView
                 TrackManager.Clear();
                 DamageHeatmapManager.Clear();
                 BallisticTracker.Clear();
+                TacticalOverlayManager.Clear();
                 Log.Hud("Trails & heatmap cleared", 1500);
             }
             else if (input.IsNewKeyPressed(cfg.SlowerTimeKey))
@@ -157,6 +158,7 @@ namespace SESensorView
                 TrackManager.ResetSession();
                 DamageHeatmapManager.ResetSession();
                 BallisticTracker.ResetSession();
+                TacticalOverlayManager.ResetSession();
                 Config.Save();
             }
             catch (Exception ex)

@@ -31,6 +31,10 @@ namespace SESensorView
         public bool TrackBallistics { get; set; } = true;
         public bool IndividualBulletsInSlowMo { get; set; } = true;
         public bool UseServerSync { get; set; } = true;
+        public bool ShowTargetLocks { get; set; } = true;
+        public bool ShowCpaMissDistance { get; set; } = true;
+        public bool ShowTurretAimLines { get; set; } = false;
+        public bool ShowSeekerCones { get; set; } = true;
 
         // Tracking filters & impact triggers (B1)
         public GridTrackFilter TrackFilter { get; set; } = GridTrackFilter.AllMovingGrids;

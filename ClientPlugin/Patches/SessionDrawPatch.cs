@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using HarmonyLib;
 using Sandbox.Game.World;
 using SESensorView.Rendering;
@@ -14,6 +14,7 @@ namespace SESensorView.Patches
             try
             {
                 TrailRenderer.Draw();
+                TacticalOverlayRenderer.Draw();
             }
             catch (Exception ex)
             {
