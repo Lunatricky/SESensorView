@@ -55,6 +55,8 @@ namespace SESensorView.Core
         public string AmmoLabel;
         public bool IsHeavy;
         public SensorRelation Relation;
+        public long FiringGridEntityId;
+        public long FiringOwnerEntityId;
 
         public Vector3D Origin;
         public Vector3D LastPosition;
@@ -73,6 +75,8 @@ namespace SESensorView.Core
             AmmoLabel = null;
             IsHeavy = false;
             Relation = SensorRelation.Neutral;
+            FiringGridEntityId = 0L;
+            FiringOwnerEntityId = 0L;
             Origin = Vector3D.Zero;
             LastPosition = Vector3D.Zero;
             LastVelocity = Vector3D.Zero;
@@ -160,6 +164,7 @@ namespace SESensorView.Core
                     track.AmmoLabel = meta.Label;
                     track.IsHeavy = meta.IsHeavy;
                     track.Relation = ClassifyShooter(ref info, localPlayerId);
+                    ResolveFiringEntities(ref info, out track.FiringGridEntityId, out track.FiringOwnerEntityId);
                     track.Origin = info.Origin;
                     track.LastPosition = info.Position;
                     track.LastVelocity = info.Velocity;
@@ -311,6 +316,34 @@ namespace SESensorView.Core
                 if (Pool.Count < MaxTrackedProjectiles)
                     Pool.Push(victim);
             }
+        }
+
+        private static void ResolveFiringEntities(ref MyProjectileInfo info, out long gridId, out long ownerId)
+        {
+            gridId = 0L;
+            ownerId = 0L;
+            IMyEntity a = info.OwnerEntity;
+            IMyEntity b = info.OwnerEntityAbsolute;
+            gridId = GridIdOf(a);
+            if (gridId == 0L)
+                gridId = GridIdOf(b);
+
+            IMyEntity owner = b ?? a;
+            if (owner != null)
+                ownerId = owner.EntityId;
+        }
+
+        private static long GridIdOf(IMyEntity e)
+        {
+            if (e == null)
+                return 0L;
+            var block = e as MyCubeBlock;
+            if (block != null)
+                return block.CubeGrid != null ? block.CubeGrid.EntityId : 0L;
+            var grid = e as MyCubeGrid;
+            if (grid != null)
+                return grid.EntityId;
+            return 0L;
         }
 
         private static SensorRelation ClassifyShooter(ref MyProjectileInfo info, long localPlayerId)

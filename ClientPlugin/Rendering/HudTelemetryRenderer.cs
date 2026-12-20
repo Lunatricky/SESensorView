@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using Sandbox.Game.Entities;
 using Sandbox.Game.World;
 using Sandbox.Graphics;
 using SESensorView.Core;
 using VRage.Game;
+using VRage.Game.Entity;
+using VRage.Game.Utils;
 using VRage.Utils;
 using VRageMath;
 
@@ -15,6 +18,11 @@ namespace SESensorView.Rendering
         private static readonly List<LabelCandidate> Candidates = new List<LabelCandidate>(64);
         private static readonly List<BallisticLabelCandidate> BallisticCandidates = new List<BallisticLabelCandidate>(64);
         private static readonly List<BurstCluster> BurstClusters = new List<BurstCluster>(32);
+        private static readonly Stack<BurstCluster> BurstClusterPool = new Stack<BurstCluster>(32);
+
+        // Rapid-fire burst label: one per (firing grid | firing owner, ammo, relation)
+        private const double SpatialClusterRadiusSq = 85.0 * 85.0;
+        private const float BurstStackGap = 0.004f;
 
         private struct BallisticLabelCandidate
         {
@@ -23,16 +31,35 @@ namespace SESensorView.Rendering
             public double Distance;
             public Vector2 ScreenNorm;
             public bool IsHeavy;
+            // Anchored to a firing entity's AABB center: draw below its ship box, stacked
+            public bool EntityAnchored;
+            public long AnchorEntityId;
+            public string SortKey;
+            public int StackIndex;
         }
 
         private sealed class BurstCluster
         {
             public string AmmoLabel;
             public SensorRelation Relation;
-            public Vector3D LeadPosition;
-            public double LeadDistFromOriginSq;
-            public float LeadSpeed;
+            public long FiringGridEntityId;
+            public long FiringOwnerEntityId;
+            public Vector3D PositionSum;
+            public Vector3D FirstPosition;
+            public float SpeedSum;
             public int Count;
+
+            public void Reset()
+            {
+                AmmoLabel = null;
+                Relation = SensorRelation.Neutral;
+                FiringGridEntityId = 0L;
+                FiringOwnerEntityId = 0L;
+                PositionSum = Vector3D.Zero;
+                FirstPosition = Vector3D.Zero;
+                SpeedSum = 0f;
+                Count = 0;
+            }
         }
 
         private struct LabelCandidate
@@ -133,9 +160,13 @@ namespace SESensorView.Rendering
                 return;
 
             bool perBullet = cfg.IndividualBulletsInSlowMo && TimeControl.IsModified;
-            const double clusterRadiusSq = 85.0 * 85.0;
 
             BallisticCandidates.Clear();
+            for (int c = 0; c < BurstClusters.Count; c++)
+            {
+                BurstClusters[c].Reset();
+                BurstClusterPool.Push(BurstClusters[c]);
+            }
             BurstClusters.Clear();
 
             for (int i = 0; i < tracks.Count; i++)
@@ -152,114 +183,140 @@ namespace SESensorView.Rendering
 
                 if (bt.IsHeavy || perBullet)
                 {
-                    if (Vector3D.Dot(toTarget, camFwd) <= 0.0)
-                        continue;
-
-                    Vector3D ndc = cam.WorldToScreen(ref pos);
-                    if (ndc.Z < 0.0 || ndc.Z > 1.0 || ndc.X < -0.98 || ndc.X > 0.98 || ndc.Y < -0.98 || ndc.Y > 0.98)
+                    Vector2 screen;
+                    if (!TryProject(cam, camPos, camFwd, pos, out screen))
                         continue;
 
                     double dist = Math.Sqrt(distSq);
-                    string distStr = dist >= 1000.0
-                        ? string.Format("{0:0.0} km", dist / 1000.0)
-                        : string.Format("{0:0} m", dist);
-
                     BallisticCandidates.Add(new BallisticLabelCandidate
                     {
-                        Text = string.Format("{0} | {1:0} m/s | {2}", bt.AmmoLabel, bt.Speed, distStr),
+                        Text = string.Format("{0} | {1:0} m/s | {2}", bt.AmmoLabel, bt.Speed, FormatDist(dist)),
                         Relation = bt.Relation,
                         Distance = dist,
-                        ScreenNorm = new Vector2((float)((ndc.X + 1.0) * 0.5), (float)((1.0 - ndc.Y) * 0.5)),
+                        ScreenNorm = screen,
                         IsHeavy = bt.IsHeavy
                     });
+                    continue;
                 }
-                else
-                {
-                    // Group rapid-fire rounds by ammo label + relation + spatial proximity
-                    BurstCluster matched = null;
-                    for (int c = 0; c < BurstClusters.Count; c++)
-                    {
-                        BurstCluster cl = BurstClusters[c];
-                        if (cl.Relation == bt.Relation &&
-                            string.Equals(cl.AmmoLabel, bt.AmmoLabel, StringComparison.Ordinal) &&
-                            Vector3D.DistanceSquared(cl.LeadPosition, pos) <= clusterRadiusSq)
-                        {
-                            matched = cl;
-                            break;
-                        }
-                    }
 
-                    double distFromOriginSq = Vector3D.DistanceSquared(bt.Origin, pos);
-                    if (matched == null)
+                // Rapid-fire rounds: grid-fired bursts group per firing grid (never per gun barrel),
+                // hand-weapon shots per firing owner, unknown shooters by spatial proximity.
+                BurstCluster matched = null;
+                for (int c = 0; c < BurstClusters.Count; c++)
+                {
+                    BurstCluster cl = BurstClusters[c];
+                    if (cl.Relation != bt.Relation || !string.Equals(cl.AmmoLabel, bt.AmmoLabel, StringComparison.Ordinal))
+                        continue;
+
+                    if (bt.FiringGridEntityId != 0L)
                     {
-                        matched = new BurstCluster
-                        {
-                            AmmoLabel = bt.AmmoLabel,
-                            Relation = bt.Relation,
-                            LeadPosition = pos,
-                            LeadDistFromOriginSq = distFromOriginSq,
-                            LeadSpeed = bt.Speed,
-                            Count = 1
-                        };
-                        BurstClusters.Add(matched);
+                        if (cl.FiringGridEntityId == bt.FiringGridEntityId) { matched = cl; break; }
                     }
-                    else
+                    else if (bt.FiringOwnerEntityId != 0L)
                     {
-                        matched.Count++;
-                        if (distFromOriginSq > matched.LeadDistFromOriginSq)
-                        {
-                            matched.LeadPosition = pos;
-                            matched.LeadDistFromOriginSq = distFromOriginSq;
-                            matched.LeadSpeed = bt.Speed;
-                        }
+                        if (cl.FiringGridEntityId == 0L && cl.FiringOwnerEntityId == bt.FiringOwnerEntityId) { matched = cl; break; }
+                    }
+                    else if (cl.FiringGridEntityId == 0L && cl.FiringOwnerEntityId == 0L &&
+                             Vector3D.DistanceSquared(cl.FirstPosition, pos) <= SpatialClusterRadiusSq)
+                    {
+                        matched = cl;
+                        break;
                     }
                 }
+
+                if (matched == null)
+                {
+                    matched = BurstClusterPool.Count > 0 ? BurstClusterPool.Pop() : new BurstCluster();
+                    matched.AmmoLabel = bt.AmmoLabel;
+                    matched.Relation = bt.Relation;
+                    matched.FiringGridEntityId = bt.FiringGridEntityId;
+                    matched.FiringOwnerEntityId = bt.FiringGridEntityId != 0L ? 0L : bt.FiringOwnerEntityId;
+                    matched.FirstPosition = pos;
+                    BurstClusters.Add(matched);
+                }
+
+                matched.PositionSum += pos;
+                matched.SpeedSum += bt.Speed;
+                matched.Count++;
             }
 
-            // Convert burst clusters to compact summary labels on the lead round
+            // Convert burst clusters to compact summary labels
             for (int c = 0; c < BurstClusters.Count; c++)
             {
                 BurstCluster cl = BurstClusters[c];
-                Vector3D pos = cl.LeadPosition;
-                Vector3D toTarget = pos - camPos;
-                if (Vector3D.Dot(toTarget, camFwd) <= 0.0)
+                if (cl.Count <= 0)
                     continue;
 
-                Vector3D ndc = cam.WorldToScreen(ref pos);
-                if (ndc.Z < 0.0 || ndc.Z > 1.0 || ndc.X < -0.98 || ndc.X > 0.98 || ndc.Y < -0.98 || ndc.Y > 0.98)
-                    continue;
+                Vector3D centroid = cl.PositionSum / cl.Count;
+                float avgSpeed = cl.SpeedSum / cl.Count;
 
-                double dist = toTarget.Length();
-                string distStr = dist >= 1000.0
-                    ? string.Format("{0:0.0} km", dist / 1000.0)
-                    : string.Format("{0:0} m", dist);
+                Vector2 screen;
+                Vector3D anchorPos;
+                bool anchored = false;
+                long anchorId = cl.FiringGridEntityId != 0L ? cl.FiringGridEntityId : cl.FiringOwnerEntityId;
 
+                if (anchorId != 0L && TryGetEntityCenter(anchorId, out anchorPos) &&
+                    TryProject(cam, camPos, camFwd, anchorPos, out screen))
+                {
+                    anchored = true;
+                }
+                else
+                {
+                    // Shooter off-screen or gone: follow the averaged bullet centroid (smooth, no barrel hopping)
+                    anchorPos = centroid;
+                    if (!TryProject(cam, camPos, camFwd, anchorPos, out screen))
+                        continue;
+                }
+
+                // Range reported to the bullets themselves, not the shooter
+                double dist = (centroid - camPos).Length();
+                string distStr = FormatDist(dist);
                 string text = cl.Count > 1
-                    ? string.Format("{0} x{1} | {2:0} m/s | {3}", cl.AmmoLabel, cl.Count, cl.LeadSpeed, distStr)
-                    : string.Format("{0} | {1:0} m/s | {2}", cl.AmmoLabel, cl.LeadSpeed, distStr);
+                    ? string.Format("{0} x{1} | {2:0} m/s | {3}", cl.AmmoLabel, cl.Count, avgSpeed, distStr)
+                    : string.Format("{0} | {1:0} m/s | {2}", cl.AmmoLabel, avgSpeed, distStr);
 
                 BallisticCandidates.Add(new BallisticLabelCandidate
                 {
                     Text = text,
                     Relation = cl.Relation,
-                    Distance = dist,
-                    ScreenNorm = new Vector2((float)((ndc.X + 1.0) * 0.5), (float)((1.0 - ndc.Y) * 0.5)),
-                    IsHeavy = false
+                    Distance = (anchorPos - camPos).Length(),
+                    ScreenNorm = screen,
+                    IsHeavy = false,
+                    EntityAnchored = anchored,
+                    AnchorEntityId = anchored ? anchorId : 0L,
+                    SortKey = cl.AmmoLabel
                 });
             }
 
             if (BallisticCandidates.Count == 0)
                 return;
 
-            // Heavy shells first, then nearest
-            BallisticCandidates.Sort((a, b) =>
+            // Heavy shells first, then nearest; anchored stacks deterministic by ammo name
+            BallisticCandidates.Sort(CompareBallistic);
+
+            // Assign stack slots for labels sharing the same anchor entity
+            for (int i = 0; i < BallisticCandidates.Count; i++)
             {
-                if (a.IsHeavy != b.IsHeavy) return a.IsHeavy ? -1 : 1;
-                return a.Distance.CompareTo(b.Distance);
-            });
+                BallisticLabelCandidate item = BallisticCandidates[i];
+                if (!item.EntityAnchored)
+                    continue;
+                int slot = 0;
+                for (int j = 0; j < i; j++)
+                {
+                    if (BallisticCandidates[j].EntityAnchored && BallisticCandidates[j].AnchorEntityId == item.AnchorEntityId)
+                        slot++;
+                }
+                item.StackIndex = slot;
+                BallisticCandidates[i] = item;
+            }
 
             int maxLabels = Math.Min(BallisticCandidates.Count, 16);
             float scale = Math.Max(0.42f, cfg.TelemetryTextScale * 0.85f);
+
+            // Ship telemetry boxes are vertically centred on the grid centre with 2 text lines;
+            // anchored burst boxes start just below that box.
+            float shipLineH = MyGuiManager.MeasureString(MyFontEnum.White, "Ag", cfg.TelemetryTextScale).Y;
+            float shipHalfH = (shipLineH * 2f + 0.004f * 2.5f) * 0.5f;
 
             for (int i = 0; i < maxLabels; i++)
             {
@@ -270,7 +327,21 @@ namespace SESensorView.Rendering
                 float padY = 0.0025f;
                 float boxW = sz.X + padX * 2f;
                 float boxH = sz.Y + padY * 2f;
-                Vector2 topLeft = new Vector2(item.ScreenNorm.X + 0.008f, item.ScreenNorm.Y - boxH * 0.5f);
+
+                Vector2 topLeft;
+                if (item.EntityAnchored)
+                {
+                    // Same left edge as the ship box (+0.012), below it, stacked per ammo type
+                    topLeft = new Vector2(
+                        item.ScreenNorm.X + 0.012f,
+                        item.ScreenNorm.Y + shipHalfH + BurstStackGap + item.StackIndex * (boxH + BurstStackGap));
+                }
+                else
+                {
+                    topLeft = new Vector2(item.ScreenNorm.X + 0.008f, item.ScreenNorm.Y - boxH * 0.5f);
+                }
+                topLeft.X = MathHelper.Clamp(topLeft.X, 0.005f, Math.Max(0.005f, 0.995f - boxW));
+                topLeft.Y = MathHelper.Clamp(topLeft.Y, 0.005f, Math.Max(0.005f, 0.995f - boxH));
 
                 MyGuiManager.DrawSpriteBatch(
                     BlankTexture,
@@ -297,6 +368,47 @@ namespace SESensorView.Rendering
                     MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
                     useFullClientArea: true);
             }
+        }
+
+        private static readonly Comparison<BallisticLabelCandidate> CompareBallistic = (a, b) =>
+        {
+            if (a.IsHeavy != b.IsHeavy) return a.IsHeavy ? -1 : 1;
+            if (a.EntityAnchored && b.EntityAnchored && a.AnchorEntityId == b.AnchorEntityId)
+                return string.CompareOrdinal(a.SortKey, b.SortKey);
+            int d = a.Distance.CompareTo(b.Distance);
+            if (d != 0) return d;
+            int e = a.AnchorEntityId.CompareTo(b.AnchorEntityId);
+            if (e != 0) return e;
+            return string.CompareOrdinal(a.SortKey, b.SortKey);
+        };
+
+        private static string FormatDist(double dist)
+        {
+            return dist >= 1000.0
+                ? string.Format("{0:0.0} km", dist / 1000.0)
+                : string.Format("{0:0} m", dist);
+        }
+
+        private static bool TryProject(MyCamera cam, Vector3D camPos, Vector3D camFwd, Vector3D pos, out Vector2 screen)
+        {
+            screen = Vector2.Zero;
+            if (Vector3D.Dot(pos - camPos, camFwd) <= 0.0)
+                return false;
+            Vector3D ndc = cam.WorldToScreen(ref pos);
+            if (ndc.Z < 0.0 || ndc.Z > 1.0 || ndc.X < -0.98 || ndc.X > 0.98 || ndc.Y < -0.98 || ndc.Y > 0.98)
+                return false;
+            screen = new Vector2((float)((ndc.X + 1.0) * 0.5), (float)((1.0 - ndc.Y) * 0.5));
+            return true;
+        }
+
+        private static bool TryGetEntityCenter(long entityId, out Vector3D center)
+        {
+            center = Vector3D.Zero;
+            MyEntity ent;
+            if (!MyEntities.TryGetEntityById(entityId, out ent) || ent == null || ent.Closed || ent.MarkedForClose || ent.PositionComp == null)
+                return false;
+            center = ent.PositionComp.WorldAABB.Center;
+            return true;
         }
 
         private static void DrawTelemetryBox(LabelCandidate item, double now, float scale)
