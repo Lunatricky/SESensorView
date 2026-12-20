@@ -12,11 +12,13 @@ using VRage.Render.Scene;
 using VRage.Render11.Common;
 using VRage.Render11.GeometryStage2.Instancing;
 using VRage.Render11.GeometryStage2.Model;
+using VRage.Render11.GeometryStage2.Model.Preprocess;
 using VRage.Render11.RenderContext;
 using VRage.Render11.Resources;
 using VRage.Render11.Scene.Components;
 using VRageMath;
 using VRageRender;
+using VRageRender.Import;
 using Buffer = SharpDX.Direct3D11.Buffer;
 using Matrix = VRageMath.Matrix;
 using Vector2 = VRageMath.Vector2;
@@ -428,6 +430,35 @@ namespace SESensorView.Rendering
             Matrix worldAt0 = BuildWorldAt0(actor.WorldMatrix, camPos);
             WriteMeshConstants(rc, meshCb, worldAt0, vpAt0, gridColor, xrayFlag, alpha, rimStrength);
 
+            MyPreprocessedParts preprocessed = lod.PreprocessedParts;
+            if (preprocessed != null && preprocessed.GBufferParts != null)
+            {
+                List<MyPreprocessedPart> parts = preprocessed.GBufferParts;
+                int partCount = parts.Count;
+                if (partCount == 0)
+                    return 0;
+
+                BindStandardMeshPipeline(rc, ctx);
+                ctx.InputAssembler.SetVertexBuffers(0, new VertexBufferBinding(vb0.Buffer, stride0, 0));
+                ctx.InputAssembler.SetVertexBuffers(1, new VertexBufferBinding(vb1.Buffer, stride1, 0));
+                ctx.InputAssembler.SetIndexBuffer(ib.Buffer, ib.Format == MyIndexBufferFormat.UShort ? Format.R16_UInt : Format.R32_UInt, 0);
+
+                int draws = 0;
+                for (int p = 0; p < partCount; p++)
+                {
+                    MyPreprocessedPart part = parts[p];
+                    if (part.IndicesCount <= 0)
+                        continue;
+
+                    if (IsGlassOrTransparentTechnique(part.Material.Technique))
+                        continue;
+
+                    ctx.DrawIndexed(part.IndicesCount, part.IndexStart, 0);
+                    draws++;
+                }
+                return draws;
+            }
+
             BindStandardMeshPipeline(rc, ctx);
             ctx.InputAssembler.SetVertexBuffers(0, new VertexBufferBinding(vb0.Buffer, stride0, 0));
             ctx.InputAssembler.SetVertexBuffers(1, new VertexBufferBinding(vb1.Buffer, stride1, 0));
@@ -471,6 +502,9 @@ namespace SESensorView.Rendering
             {
                 MyRenderableProxy proxy = proxies[p];
                 if (proxy == null || proxy.Mesh == LodMeshId.NULL)
+                    continue;
+
+                if (proxy.TransparentTechnique || IsGlassOrTransparentTechnique(proxy.Technique))
                     continue;
 
                 MyDrawSubmesh sub = proxy.DrawSubmesh;
@@ -628,8 +662,43 @@ namespace SESensorView.Rendering
             ctx.InputAssembler.SetVertexBuffers(0, new VertexBufferBinding(vb0.Buffer, stride0, 0));
             ctx.InputAssembler.SetVertexBuffers(1, new VertexBufferBinding(vb1.Buffer, stride1, 0));
             ctx.InputAssembler.SetIndexBuffer(ib.Buffer, ib.Format == MyIndexBufferFormat.UShort ? Format.R16_UInt : Format.R32_UInt, 0);
+
+            int partsNum = lodMesh.Info.PartsNum;
+            if (partsNum > 0)
+            {
+                int draws = 0;
+                for (int p = 0; p < partsNum; p++)
+                {
+                    MyMeshPartInfo1 partInfo = MyMeshes.GetMeshPart(model, 0, p).Info;
+                    if (partInfo.IndexCount <= 0)
+                        continue;
+
+                    int matIdx = partInfo.Material.Index;
+                    if (matIdx >= 0 && MyMeshMaterials1.Table != null && matIdx < MyMeshMaterials1.Table.Length)
+                    {
+                        if (IsGlassOrTransparentTechnique(MyMeshMaterials1.Table[matIdx].Technique))
+                            continue;
+                    }
+
+                    ctx.DrawIndexed(partInfo.IndexCount, partInfo.StartIndex, partInfo.BaseVertex);
+                    draws++;
+                }
+                return draws;
+            }
+
             ctx.DrawIndexed(ib.ElementCount, 0, 0);
             return 1;
+        }
+
+        private static bool IsGlassOrTransparentTechnique(MyMeshDrawTechnique tech)
+        {
+            return tech == MyMeshDrawTechnique.GLASS
+                || tech == MyMeshDrawTechnique.HOLO
+                || tech == MyMeshDrawTechnique.SHIELD
+                || tech == MyMeshDrawTechnique.SHIELD_LIT
+                || tech == MyMeshDrawTechnique.DECAL
+                || tech == MyMeshDrawTechnique.DECAL_NOPREMULT
+                || tech == MyMeshDrawTechnique.DECAL_CUTOUT;
         }
 
         private void RenderFallbackObbBoxes(
