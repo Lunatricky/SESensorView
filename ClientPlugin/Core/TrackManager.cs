@@ -16,6 +16,7 @@ namespace SESensorView.Core
         public float Speed;
         public float GLoad;
         public double SimTimeSeconds;
+        public uint PhaseRgba; // Phase 6B: packed 0xAARRGGBB script phase color, 0 = team color
     }
 
     internal struct ImpactMarker
@@ -55,6 +56,11 @@ namespace SESensorView.Core
         public bool IsAlive = true;
         public readonly List<TrailSample> Samples = new List<TrailSample>(128);
         public int TicksSinceLastSample;
+
+        // Phase 6B: opt-in PB script phase (string only reallocated on phase change)
+        public string ActivePhase;
+        public uint PhaseRgba;
+        public int PhasePollCountdown;
     }
 
     internal static class TrackManager
@@ -190,6 +196,16 @@ namespace SESensorView.Core
                     Vector3D pos = grid.PositionComp != null ? grid.PositionComp.WorldAABB.Center : grid.WorldMatrix.Translation;
                     string name = string.IsNullOrEmpty(grid.DisplayName) ? "Grid " + grid.EntityId : grid.DisplayName;
 
+                    if (cfg.ShowPhaseColors)
+                    {
+                        TrackedObject phaseTrack;
+                        if (Tracks.TryGetValue(grid.EntityId, out phaseTrack) && --phaseTrack.PhasePollCountdown <= 0)
+                        {
+                            phaseTrack.PhasePollCountdown = ScriptPhaseParser.PollIntervalTicks;
+                            ScriptPhaseParser.Poll(grid, phaseTrack);
+                        }
+                    }
+
                     UpdateTrack(grid.EntityId, name, false, isSmall, false, rel, pos, vel, speed, grid.BlocksCount, cfg);
                     SeenThisTick.Add(grid.EntityId);
                 }
@@ -247,7 +263,8 @@ namespace SESensorView.Core
                         Position = track.LastPosition,
                         Speed = track.Speed,
                         GLoad = track.GLoad,
-                        SimTimeSeconds = _simTimeSeconds
+                        SimTimeSeconds = _simTimeSeconds,
+                        PhaseRgba = track.PhaseRgba
                     });
                 }
 
@@ -402,7 +419,8 @@ namespace SESensorView.Core
                         Position = pos,
                         Speed = speed,
                         GLoad = track.GLoad,
-                        SimTimeSeconds = _simTimeSeconds
+                        SimTimeSeconds = _simTimeSeconds,
+                        PhaseRgba = track.PhaseRgba
                     });
 
                     if (track.Samples.Count > cfg.MaxTrailPoints)

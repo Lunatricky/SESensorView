@@ -43,6 +43,7 @@ namespace SESensorView.UI
             AddCheckboxRow("3D Block Silhouettes (OFF = Box)", leftLabelX, leftCheckX, yL, cfg.UseMeshSilhouettes, v => cfg.UseMeshSilhouettes = v); yL += step;
             AddCheckboxRow("X-Ray Mode (Ctrl+Alt+X)", leftLabelX, leftCheckX, yL, cfg.XRayMode, v => cfg.XRayMode = v); yL += step;
             AddCheckboxRow("3D Flight Trails", leftLabelX, leftCheckX, yL, cfg.ShowTrails, v => cfg.ShowTrails = v); yL += step;
+            AddCheckboxRow("Script Phase-Colored Trails", leftLabelX, leftCheckX, yL, cfg.ShowPhaseColors, v => cfg.ShowPhaseColors = v); yL += step;
             AddCheckboxRow("2D HUD Telemetry Boxes", leftLabelX, leftCheckX, yL, cfg.ShowTelemetry, v => cfg.ShowTelemetry = v); yL += step;
             AddCheckboxRow("Impact / Destruction Markers", leftLabelX, leftCheckX, yL, cfg.ShowImpactMarkers, v => cfg.ShowImpactMarkers = v); yL += step;
             AddCheckboxRow("Post-Hit Damage Heatmap (Ctrl+Alt+H)", leftLabelX, leftCheckX, yL, cfg.ShowDamageHeatmap, v => cfg.ShowDamageHeatmap = v); yL += step;

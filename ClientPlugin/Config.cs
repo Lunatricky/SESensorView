@@ -23,6 +23,7 @@ namespace SESensorView
         public bool XRayMode { get; set; } = false; // Occluded by terrain by default (A2)
         public bool UseMeshSilhouettes { get; set; } = true; // 3D block-accurate silhouettes (false = OBB box)
         public bool ShowTrails { get; set; } = true;
+        public bool ShowPhaseColors { get; set; } = true; // Phase 6B: PB script phase-colored trails + HUD badge
         public bool ShowTelemetry { get; set; } = true;
         public bool ShowImpactMarkers { get; set; } = true;
         public bool ShowDamageHeatmap { get; set; } = true;

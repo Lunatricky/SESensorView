@@ -432,7 +432,9 @@ namespace SESensorView.Rendering
                 : string.Format("{0:0} m", item.Distance);
 
             double flightTime = Math.Max(0.0, now - track.FirstSeenSimTime);
-            string line1 = string.Format("{0}  [{1}]", Truncate(track.Name, 20), distStr);
+            string line1 = (Config.Current.ShowPhaseColors && !string.IsNullOrEmpty(track.ActivePhase))
+                ? string.Format("{0} [{1}]  [{2}]", Truncate(track.Name, 20), track.ActivePhase, distStr)
+                : string.Format("{0}  [{1}]", Truncate(track.Name, 20), distStr);
             string line2 = string.Format("{0:0.0} m/s | {1:0.0}G | {2:0.0}s", track.Speed, track.GLoad, flightTime);
 
             Vector2 size1 = MyGuiManager.MeasureString(MyFontEnum.White, line1, scale);

@@ -24,6 +24,7 @@ namespace SESensorView.Rendering
             double now = TrackManager.CurrentSimTime;
             float maxAge = cfg.TrailLifetimeSeconds;
             bool depthRead = !cfg.XRayMode;
+            bool phaseColors = cfg.ShowPhaseColors;
             MyBillboard.BlendTypeEnum blendType = depthRead
                 ? MyBillboard.BlendTypeEnum.AdditiveTop
                 : MyBillboard.BlendTypeEnum.PostPP;
@@ -48,7 +49,12 @@ namespace SESensorView.Rendering
 
                         float age = (float)(now - curr.SimTimeSeconds);
                         float fade = MathHelper.Clamp(1.0f - (age / maxAge), 0.12f, 1.0f);
-                        Vector4 segColor = new Vector4(baseColor.X, baseColor.Y, baseColor.Z, fade * 0.9f);
+                        Vector4 segColor;
+                        uint phase = curr.PhaseRgba;
+                        if (phaseColors && phase != 0)
+                            segColor = new Vector4(ScriptPhaseParser.R(phase) / 255f, ScriptPhaseParser.G(phase) / 255f, ScriptPhaseParser.B(phase) / 255f, fade * 0.9f);
+                        else
+                            segColor = new Vector4(baseColor.X, baseColor.Y, baseColor.Z, fade * 0.9f);
 
                         float gBoost = MathHelper.Clamp(1.0f + curr.GLoad * 0.03f, 1.0f, 1.8f);
                         float thickness = cfg.TrailThickness * gBoost;
