@@ -10,5 +10,6 @@
     <Compile Include="..\..\ClientPlugin\Replay\ReplayFormat.cs" Link="Replay\ReplayFormat.cs" />
     <Compile Include="..\..\ClientPlugin\Replay\ReplayWriter.cs" Link="Replay\ReplayWriter.cs" />
     <Compile Include="..\..\ClientPlugin\Replay\ReplayReader.cs" Link="Replay\ReplayReader.cs" />
+    <Compile Include="../../ClientPlugin/Replay/ReplayPlaybackSession.cs" />
   </ItemGroup>
 </Project>

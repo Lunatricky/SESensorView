@@ -2,6 +2,7 @@ using System;
 using HarmonyLib;
 using Sandbox.Game.World;
 using SESensorView.Rendering;
+using SESensorView.Replay;
 
 namespace SESensorView.Patches
 {
@@ -16,6 +17,7 @@ namespace SESensorView.Patches
                 TrailRenderer.Draw();
                 TacticalOverlayRenderer.Draw();
                 RangeOverlayRenderer.Draw();
+                ReplayRenderer.Draw();
             }
             catch (Exception ex)
             {

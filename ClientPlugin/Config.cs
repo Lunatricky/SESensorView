@@ -74,6 +74,7 @@ namespace SESensorView
         public MyKeys PauseTimeKey { get; set; } = MyKeys.P;
         public MyKeys StepTickKey { get; set; } = MyKeys.OemPeriod;
         public MyKeys OpenSettingsKey { get; set; } = MyKeys.OemSemicolon;
+        public MyKeys OpenReplayBrowserKey { get; set; } = MyKeys.L;
 
         private static string GetConfigPath()
         {

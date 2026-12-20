@@ -73,6 +73,7 @@ namespace SESensorView
 
             try
             {
+                ReplayPlaybackManager.UpdateFrame();
                 HandleHotkeys();
             }
             catch (Exception ex)
@@ -165,6 +166,7 @@ namespace SESensorView
                 BallisticTracker.ResetSession();
                 TacticalOverlayManager.ResetSession();
                 ReplayRecorder.ResetSession();
+                ReplayPlaybackManager.ResetSession();
                 Config.Save();
             }
             catch (Exception ex)

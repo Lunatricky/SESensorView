@@ -64,6 +64,7 @@ namespace SESensorView.Patches
             TacticalOverlayManager.ResetSession();
             RangeOverlayManager.ResetSession();
             ReplayRecorder.ResetSession();
+            ReplayPlaybackManager.ResetSession();
         }
     }
 }

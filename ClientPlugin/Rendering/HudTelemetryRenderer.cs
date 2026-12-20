@@ -81,6 +81,9 @@ namespace SESensorView.Rendering
             // Always show the REC indicator while recording a replay
             DrawRecordingBanner();
 
+            // Replay ghost telemetry & bottom timeline scrubber when replay playback is active
+            ReplayHudRenderer.Draw();
+
             Config cfg = Config.Current;
             if (!cfg.Enabled)
                 return;

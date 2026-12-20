@@ -82,14 +82,14 @@ namespace SESensorView.UI
 
             Controls.Add(new MyGuiControlLabel(
                 position: new Vector2(0f, y),
-                text: "Hotkeys (Ctrl+Alt+): V Toggle | X X-Ray | H Heatmap | R Rec | C Clear | -/+ Speed | P Pause | . Step",
+                text: "Hotkeys (Ctrl+Alt+): V Toggle | X X-Ray | H Heatmap | R Rec | L Replays | C Clear | -/+ Spd | P Pause | . Step",
                 textScale: 0.56f,
                 font: MyFontEnum.Blue,
                 originAlign: MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER));
 
             float btnY = 0.385f;
             Controls.Add(new MyGuiControlButton(
-                position: new Vector2(-0.12f, btnY),
+                position: new Vector2(-0.18f, btnY),
                 text: new StringBuilder("Clear All"),
                 onButtonClick: _ =>
                 {
@@ -102,7 +102,16 @@ namespace SESensorView.UI
                 }));
 
             Controls.Add(new MyGuiControlButton(
-                position: new Vector2(0.12f, btnY),
+                position: new Vector2(0f, btnY),
+                text: new StringBuilder("Replays..."),
+                onButtonClick: _ =>
+                {
+                    Config.Save();
+                    MyGuiSandbox.AddScreen(new ReplayBrowserScreen());
+                }));
+
+            Controls.Add(new MyGuiControlButton(
+                position: new Vector2(0.18f, btnY),
                 text: new StringBuilder("Save & Close"),
                 onButtonClick: _ =>
                 {
