@@ -36,6 +36,9 @@ namespace SESensorView
         public bool ShowCpaMissDistance { get; set; } = true;
         public bool ShowTurretAimLines { get; set; } = false;
         public bool ShowSeekerCones { get; set; } = true;
+        public bool ShowAntennaRanges { get; set; } = false;
+        public bool ShowTurretRanges { get; set; } = false;
+        public bool ShowSensorZones { get; set; } = false;
 
         // Tracking filters & impact triggers (B1)
         public GridTrackFilter TrackFilter { get; set; } = GridTrackFilter.AllMovingGrids;

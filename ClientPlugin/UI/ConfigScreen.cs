@@ -30,7 +30,7 @@ namespace SESensorView.UI
             AddCaption("Sensor View Settings", Vector4.One, new Vector2(0f, 0.003f));
 
             const float startY = -0.375f;
-            const float step = 0.038f;
+            const float step = 0.034f;
             const float leftLabelX = -0.355f;
             const float leftCheckX = -0.025f;
             const float rightLabelX = 0.025f;
@@ -48,6 +48,10 @@ namespace SESensorView.UI
             AddCheckboxRow("Impact / Destruction Markers", leftLabelX, leftCheckX, yL, cfg.ShowImpactMarkers, v => cfg.ShowImpactMarkers = v); yL += step;
             AddCheckboxRow("Post-Hit Damage Heatmap (Ctrl+Alt+H)", leftLabelX, leftCheckX, yL, cfg.ShowDamageHeatmap, v => cfg.ShowDamageHeatmap = v); yL += step;
             AddCheckboxRow("Velocity Vector Lines", leftLabelX, leftCheckX, yL, cfg.ShowVelocityVectors, v => cfg.ShowVelocityVectors = v); yL += step;
+            AddCheckboxRow("Small Grids Only (Missiles)", leftLabelX, leftCheckX, yL, cfg.TrackFilter == GridTrackFilter.SmallGridsOnly, v =>
+            {
+                cfg.TrackFilter = v ? GridTrackFilter.SmallGridsOnly : GridTrackFilter.AllMovingGrids;
+            }); yL += step;
 
             // Right column (projectiles, targeting, tactical & MP)
             float yR = startY;
@@ -55,14 +59,13 @@ namespace SESensorView.UI
             AddCheckboxRow("CPA Miss-Distance Callouts", rightLabelX, rightCheckX, yR, cfg.ShowCpaMissDistance, v => cfg.ShowCpaMissDistance = v); yR += step;
             AddCheckboxRow("Missile Seeker Cones", rightLabelX, rightCheckX, yR, cfg.ShowSeekerCones, v => cfg.ShowSeekerCones = v); yR += step;
             AddCheckboxRow("Turret & CTC Aim Lines + Lead", rightLabelX, rightCheckX, yR, cfg.ShowTurretAimLines, v => cfg.ShowTurretAimLines = v); yR += step;
+            AddCheckboxRow("Antenna & Beacon Ranges + Pulse", rightLabelX, rightCheckX, yR, cfg.ShowAntennaRanges, v => cfg.ShowAntennaRanges = v); yR += step;
+            AddCheckboxRow("Turret & CTC Engagement Ranges", rightLabelX, rightCheckX, yR, cfg.ShowTurretRanges, v => cfg.ShowTurretRanges = v); yR += step;
+            AddCheckboxRow("Sensor Block Detection Zones", rightLabelX, rightCheckX, yR, cfg.ShowSensorZones, v => cfg.ShowSensorZones = v); yR += step;
             AddCheckboxRow("Track Vanilla Rockets / Shells", rightLabelX, rightCheckX, yR, cfg.TrackVanillaMissiles, v => cfg.TrackVanillaMissiles = v); yR += step;
             AddCheckboxRow("Track Ballistic Projectiles", rightLabelX, rightCheckX, yR, cfg.TrackBallistics, v => cfg.TrackBallistics = v); yR += step;
             AddCheckboxRow("Per-Bullet Labels in Slow-Mo", rightLabelX, rightCheckX, yR, cfg.IndividualBulletsInSlowMo, v => cfg.IndividualBulletsInSlowMo = v); yR += step;
             AddCheckboxRow("Torch Server Track Sync (MP)", rightLabelX, rightCheckX, yR, cfg.UseServerSync, v => cfg.UseServerSync = v); yR += step;
-            AddCheckboxRow("Small Grids Only (Missiles)", rightLabelX, rightCheckX, yR, cfg.TrackFilter == GridTrackFilter.SmallGridsOnly, v =>
-            {
-                cfg.TrackFilter = v ? GridTrackFilter.SmallGridsOnly : GridTrackFilter.AllMovingGrids;
-            }); yR += step;
 
             float y = Math.Max(yL, yR) + 0.015f;
             const float sliderLabelX = -0.25f;
@@ -91,6 +94,7 @@ namespace SESensorView.UI
                     DamageHeatmapManager.Clear();
                     BallisticTracker.Clear();
                     TacticalOverlayManager.Clear();
+                    RangeOverlayManager.Clear();
                     Log.Hud("Trails, heatmap & tactical overlays cleared", 1500);
                 }));
 

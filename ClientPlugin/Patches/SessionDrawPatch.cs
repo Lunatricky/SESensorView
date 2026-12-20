@@ -15,6 +15,7 @@ namespace SESensorView.Patches
             {
                 TrailRenderer.Draw();
                 TacticalOverlayRenderer.Draw();
+                RangeOverlayRenderer.Draw();
             }
             catch (Exception ex)
             {

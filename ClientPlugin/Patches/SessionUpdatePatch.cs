@@ -42,6 +42,7 @@ namespace SESensorView.Patches
                 DamageHeatmapManager.UpdateSimulationTick();
                 BallisticTracker.UpdateSimulationTick();
                 TacticalOverlayManager.UpdateSimulationTick();
+                RangeOverlayManager.UpdateSimulationTick();
             }
             catch (Exception ex)
             {
@@ -59,6 +60,7 @@ namespace SESensorView.Patches
             DamageHeatmapManager.ResetSession();
             BallisticTracker.ResetSession();
             TacticalOverlayManager.ResetSession();
+            RangeOverlayManager.ResetSession();
         }
     }
 }
