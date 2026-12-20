@@ -18,11 +18,17 @@ namespace SESensorView.Replay
 
         public static void Draw()
         {
-            if (!ReplayPlaybackManager.IsActive)
-                return;
-
             if (MySession.Static == null || MySector.MainCamera == null)
                 return;
+
+            if (!ReplayPlaybackManager.IsActive)
+            {
+                string missingBadge;
+                Color missingColor;
+                if (!string.IsNullOrEmpty(CoopReplaySync.MissingFileName) && CoopReplaySync.GetHudBadge(out missingBadge, out missingColor))
+                    DrawCoopBadge(missingBadge, missingColor, 0.5f, 0.92f, MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_TOP);
+                return;
+            }
 
             Config cfg = Config.Current;
             if (cfg.ShowTelemetry)
@@ -130,6 +136,12 @@ namespace SESensorView.Replay
             const float barH = 0.078f;
             float left = 0.5f - barW * 0.5f;
             float top = 0.885f;
+
+            // Optional Co-op Sync badge above the top-right edge of the scrubber bar
+            string coopBadge;
+            Color coopColor;
+            if (CoopReplaySync.GetHudBadge(out coopBadge, out coopColor))
+                DrawCoopBadge(coopBadge, coopColor, left + barW, top - 0.025f, MyGuiDrawAlignEnum.HORISONTAL_RIGHT_AND_VERTICAL_TOP);
 
             // Main dark translucent panel
             MyGuiManager.DrawSpriteBatch(
@@ -300,6 +312,45 @@ namespace SESensorView.Replay
                 0.46f,
                 new Color(160, 178, 200, 215),
                 MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_TOP,
+                useFullClientArea: true);
+        }
+
+        private static void DrawCoopBadge(string text, Color accent, float anchorX, float topY, MyGuiDrawAlignEnum align)
+        {
+            const float scale = 0.48f;
+            Vector2 size = MyGuiManager.MeasureString(MyFontEnum.White, text, scale);
+            float padX = 0.007f;
+            float padY = 0.003f;
+            Vector2 boxSize = new Vector2(size.X + padX * 2f + 0.003f, size.Y + padY * 2f);
+            float boxLeft = anchorX;
+            if (align == MyGuiDrawAlignEnum.HORISONTAL_RIGHT_AND_VERTICAL_TOP)
+                boxLeft = anchorX - boxSize.X;
+            else if (align == MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_TOP)
+                boxLeft = anchorX - boxSize.X * 0.5f;
+
+            MyGuiManager.DrawSpriteBatch(
+                BlankTexture,
+                new Vector2(boxLeft, topY),
+                boxSize,
+                new Color(10, 14, 22, 215),
+                MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
+                useFullClientArea: true);
+
+            MyGuiManager.DrawSpriteBatch(
+                BlankTexture,
+                new Vector2(boxLeft, topY),
+                new Vector2(0.0028f, boxSize.Y),
+                accent,
+                MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
+                useFullClientArea: true);
+
+            MyGuiManager.DrawString(
+                MyFontEnum.White,
+                text,
+                new Vector2(boxLeft + padX + 0.0028f, topY + padY),
+                scale,
+                accent,
+                MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
                 useFullClientArea: true);
         }
 

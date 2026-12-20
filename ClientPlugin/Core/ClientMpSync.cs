@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.IO;
 using Sandbox.Engine.Multiplayer;
 using Sandbox.Game.Multiplayer;
 using Sandbox.Game.World;
 using Sandbox.ModAPI;
+using SESensorView.Replay;
 using VRageMath;
 
 namespace SESensorView.Core
@@ -19,11 +20,12 @@ namespace SESensorView.Core
         private static int _heartbeatCounter;
         private static bool _lastSentEnabled;
 
-        public static bool IsConnectedToServer => MySession.Static != null && MyMultiplayer.Static != null && !Sync.IsServer;
+        public static bool IsInMultiplayer => MySession.Static != null && MyMultiplayer.Static != null;
+        public static bool IsConnectedToServer => IsInMultiplayer && !Sync.IsServer;
 
         public static void UpdateTick()
         {
-            if (!IsConnectedToServer)
+            if (!IsInMultiplayer)
             {
                 if (_registered)
                     Unregister();
@@ -32,6 +34,10 @@ namespace SESensorView.Core
 
             if (!_registered)
                 Register();
+
+            // Only remote clients subscribe to Torch dedicated-server track streaming
+            if (!IsConnectedToServer)
+                return;
 
             Config cfg = Config.Current;
             bool wantSync = cfg.Enabled && cfg.UseServerSync;
@@ -152,6 +158,10 @@ namespace SESensorView.Core
                         bool isSmall = br.ReadByte() != 0;
                         long ownerId = br.ReadInt64();
                         TrackManager.IngestServerImpact(new Vector3D(px, py, pz), isSmall, ownerId);
+                    }
+                    else if (msgType == CoopReplaySync.PacketTypeReplaySync)
+                    {
+                        CoopReplaySync.OnReplaySyncPacket(br);
                     }
                 }
             }

@@ -22,6 +22,7 @@ namespace SESensorView.UI
         private MyGuiControlButton _alignButton;
         private MyGuiControlButton _playPauseButton;
         private MyGuiControlButton _reverseButton;
+        private MyGuiControlButton _coopSyncButton;
         private bool _updatingSliderFromPlayback;
 
         public ReplayBrowserScreen()
@@ -113,6 +114,20 @@ namespace SESensorView.UI
                 font: MyFontEnum.Blue,
                 originAlign: MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_CENTER);
             Controls.Add(_playbackInfoLabel);
+
+            _coopSyncButton = new MyGuiControlButton(
+                position: new Vector2(0.235f, 0.112f),
+                size: new Vector2(0.21f, 0.038f),
+                text: new StringBuilder(CoopReplaySync.GetUiButtonLabel()),
+                onButtonClick: _ =>
+                {
+                    Config.Current.SyncCoopReplayTimeline = !Config.Current.SyncCoopReplayTimeline;
+                    Config.Save();
+                    if (Config.Current.SyncCoopReplayTimeline)
+                        CoopReplaySync.NotifyLocalStateChanged();
+                    RefreshPlaybackStatus();
+                });
+            Controls.Add(_coopSyncButton);
 
             // Direct Timeline Seek Slider
             Controls.Add(new MyGuiControlLabel(
@@ -334,6 +349,9 @@ namespace SESensorView.UI
         {
             if (_statusLabel == null)
                 return;
+
+            if (_coopSyncButton != null)
+                _coopSyncButton.Text = CoopReplaySync.GetUiButtonLabel();
 
             if (!ReplayPlaybackManager.IsActive)
             {

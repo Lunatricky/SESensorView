@@ -46,7 +46,7 @@ namespace SESensorView.Replay
         public static ReplayEvaluatedFrame PrimarySnapshot => PrimaryFrameBuffer;
         public static ReplayEvaluatedFrame ComparisonSnapshot => ComparisonFrameBuffer;
 
-        public static bool LoadPrimary(string filePath)
+        public static bool LoadPrimary(string filePath, bool fromCoopSync = false)
         {
             try
             {
@@ -65,7 +65,9 @@ namespace SESensorView.Replay
                 EvaluateNow();
 
                 Log.Info("Loaded primary replay: " + loaded.FileName + " (" + loaded.DurationSeconds.ToString("0.0") + "s, " + loaded.TimelineList.Count + " entities)");
-                Log.Hud("Replay loaded: " + loaded.FileName, 2500);
+                Log.Hud((fromCoopSync ? "Co-op Replay loaded: " : "Replay loaded: ") + loaded.FileName, 2500);
+                if (!fromCoopSync)
+                    CoopReplaySync.NotifyLocalStateChanged();
                 return true;
             }
             catch (Exception ex)
@@ -76,10 +78,10 @@ namespace SESensorView.Replay
             }
         }
 
-        public static bool LoadComparison(string filePath)
+        public static bool LoadComparison(string filePath, bool fromCoopSync = false)
         {
             if (Primary == null)
-                return LoadPrimary(filePath);
+                return LoadPrimary(filePath, fromCoopSync);
 
             try
             {
@@ -90,6 +92,8 @@ namespace SESensorView.Replay
 
                 Log.Info("Loaded comparison replay (Run B): " + loaded.FileName + " (" + loaded.DurationSeconds.ToString("0.0") + "s)");
                 Log.Hud("Compare Run B loaded: " + loaded.FileName, 2500);
+                if (!fromCoopSync)
+                    CoopReplaySync.NotifyLocalStateChanged();
                 return true;
             }
             catch (Exception ex)
@@ -100,17 +104,22 @@ namespace SESensorView.Replay
             }
         }
 
-        public static void ClearComparison()
+        public static void ClearComparison(bool fromCoopSync = false)
         {
             Comparison = null;
             ComparisonFrameBuffer.Clear();
             RecomputeTiming();
             EvaluateNow();
-            Log.Hud("Comparison Run B cleared", 1600);
+            if (!fromCoopSync)
+            {
+                Log.Hud("Comparison Run B cleared", 1600);
+                CoopReplaySync.NotifyLocalStateChanged();
+            }
         }
 
-        public static void Unload()
+        public static void Unload(bool fromCoopSync = false)
         {
+            bool wasActive = Primary != null;
             Primary = null;
             Comparison = null;
             IsPlaying = false;
@@ -123,11 +132,14 @@ namespace SESensorView.Replay
             _hasLastTrackedPos = false;
             PrimaryFrameBuffer.Clear();
             ComparisonFrameBuffer.Clear();
+            if (wasActive && !fromCoopSync)
+                CoopReplaySync.NotifyLocalStateChanged();
         }
 
         public static void ResetSession()
         {
-            Unload();
+            Unload(fromCoopSync: true);
+            CoopReplaySync.ResetSession();
         }
 
         public static void TogglePlayPause()
@@ -152,6 +164,7 @@ namespace SESensorView.Replay
                 IsPlaying = false;
                 Log.Hud("Replay: PAUSED", 1200);
             }
+            CoopReplaySync.NotifyLocalStateChanged();
         }
 
         public static void ToggleReverse()
@@ -161,6 +174,7 @@ namespace SESensorView.Replay
 
             IsReverse = !IsReverse;
             Log.Hud(IsReverse ? "Replay direction: REVERSE" : "Replay direction: FORWARD", 1400);
+            CoopReplaySync.NotifyLocalStateChanged();
         }
 
         public static void StepFrame(int deltaFrames)
@@ -183,6 +197,7 @@ namespace SESensorView.Replay
             _lastTimestamp = Stopwatch.GetTimestamp();
             EvaluateNow();
             UpdateSpectatorFollow(snapIfFirst: false);
+            CoopReplaySync.NotifyLocalStateChanged();
         }
 
         public static void SetSpeedPreset(int index)
@@ -191,6 +206,7 @@ namespace SESensorView.Replay
             if (index >= SpeedPresets.Length) index = SpeedPresets.Length - 1;
             SpeedIndex = index;
             Log.Hud(string.Format("Replay speed: {0:0.##}x", CurrentSpeed), 1200);
+            CoopReplaySync.NotifyLocalStateChanged();
         }
 
         public static void CycleSpeed(int delta)
@@ -215,6 +231,38 @@ namespace SESensorView.Replay
                 ? "Dual-Run Align: FIRST IMPACT"
                 : "Dual-Run Align: START TIME";
             Log.Hud(label, 1800);
+            CoopReplaySync.NotifyLocalStateChanged();
+        }
+
+        public static void ApplyCoopSyncState(bool isPlaying, bool isReverse, int speedIndex, DualRunAlignMode alignMode, double currentTime)
+        {
+            if (!IsActive)
+                return;
+
+            if (speedIndex < 0) speedIndex = 0;
+            if (speedIndex >= SpeedPresets.Length) speedIndex = SpeedPresets.Length - 1;
+
+            bool modeChanged = AlignMode != alignMode;
+            bool stateChanged = IsPlaying != isPlaying || IsReverse != isReverse || SpeedIndex != speedIndex;
+
+            SpeedIndex = speedIndex;
+            IsReverse = isReverse;
+            if (modeChanged)
+            {
+                AlignMode = alignMode;
+                RecomputeTiming();
+            }
+
+            double clamped = Math.Max(0.0, Math.Min(Duration, currentTime));
+            IsPlaying = isPlaying;
+
+            if (!isPlaying || stateChanged || modeChanged || Math.Abs(CurrentTime - clamped) > 0.15)
+            {
+                CurrentTime = clamped;
+                _lastTimestamp = Stopwatch.GetTimestamp();
+            }
+
+            EvaluateNow();
         }
 
         public static void CycleCameraTarget()
@@ -263,6 +311,7 @@ namespace SESensorView.Replay
 
         public static void UpdateFrame()
         {
+            CoopReplaySync.UpdateFrame();
             if (!IsActive || MySession.Static == null)
                 return;
 
@@ -287,11 +336,13 @@ namespace SESensorView.Replay
                 {
                     CurrentTime = Duration;
                     IsPlaying = false;
+                    CoopReplaySync.NotifyLocalStateChanged();
                 }
                 else if (next <= 0.0)
                 {
                     CurrentTime = 0.0;
                     IsPlaying = false;
+                    CoopReplaySync.NotifyLocalStateChanged();
                 }
                 else
                 {

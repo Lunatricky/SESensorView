@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Library</OutputType>
     <RootNamespace>SensorViewServer</RootNamespace>
@@ -10,6 +10,11 @@
     <TorchDir Condition="'$(TorchDir)' == ''">E:\Servers\SE-Torch\torch-server</TorchDir>
     <DedicatedDir>$(TorchDir)\DedicatedServer64</DedicatedDir>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\ClientPlugin\Replay\ReplayFormat.cs" Link="Replay\ReplayFormat.cs" />
+    <Compile Include="..\ClientPlugin\Replay\ReplayWriter.cs" Link="Replay\ReplayWriter.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <Reference Include="NLog"><HintPath>$(TorchDir)\NLog.dll</HintPath><Private>False</Private></Reference>

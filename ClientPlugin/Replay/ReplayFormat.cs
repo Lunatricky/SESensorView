@@ -203,6 +203,7 @@ namespace SESensorView.Replay
         public List<ReplayPlanetInfo> Planets = new List<ReplayPlanetInfo>(4);
     }
 
+#pragma warning disable CS0649
     internal struct ReplayFooter
     {
         public long SeekIndexOffset;
@@ -213,6 +214,7 @@ namespace SESensorView.Replay
         public uint Magic;
         public ushort Version;
     }
+#pragma warning restore CS0649
 
     internal static class ReplayBinaryIo
     {

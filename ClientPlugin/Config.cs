@@ -54,6 +54,7 @@ namespace SESensorView
         public int ReplayRecordRateHz { get; set; } = 30;
         public bool AutoRecordInSp { get; set; } = false;
         public bool IncludeReplayProxyMeshes { get; set; } = true;
+        public bool SyncCoopReplayTimeline { get; set; } = true;
         public float TrailThickness { get; set; } = 0.25f;
         public int MaxTrackedObjects { get; set; } = 128;
 
