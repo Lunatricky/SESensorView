@@ -59,8 +59,8 @@ namespace SESensorView.Rendering
             public Vector3 Normal;
         }
 
-        private const int MaxActorDepth = 8;
-        private const int MaxActorsPerGrid = 4096;
+        private const int MaxActorDepth = 16;
+        private const int MaxActorsPerGrid = 65536;
 
         private string _assetFolder;
         private bool _initialized;
@@ -93,6 +93,8 @@ namespace SESensorView.Rendering
         private readonly Stack<int> _depthStack = new Stack<int>(128);
         private readonly HashSet<MyActor> _visitedActors = new HashSet<MyActor>();
         private readonly List<GridRenderSnapshot> _fallbackObbGrids = new List<GridRenderSnapshot>(32);
+        private int _boundVsMode; // 0 = none, 1 = std, 2 = cubeInst, 3 = genInst
+        private bool _loggedLargeGridOnce;
 
         public bool IsActive => _enabled && !_failed && _initialized;
 
@@ -234,6 +236,9 @@ namespace SESensorView.Rendering
                 ctx.PixelShader.SetShaderResource(0, resolvedDepth.SrvDepth.Srv);
 
                 IConstantBuffer meshCb = rc.GetObjectCB(Marshal.SizeOf(typeof(MeshParams)));
+                rc.VertexShader.SetConstantBuffer(1, meshCb);
+                rc.PixelShader.SetConstantBuffer(1, meshCb);
+                _boundVsMode = 0;
                 float alpha = xrayMode ? 0.80f : 0.92f;
                 float rimStrength = xrayMode ? 0.85f : 0.70f;
 
@@ -311,21 +316,24 @@ namespace SESensorView.Rendering
                 int depth = _depthStack.Pop();
                 processed++;
 
-                if (actor == null || actor.IsDestroyed || !actor.IsVisible)
+                if (actor == null || actor.IsDestroyed)
                     continue;
 
-                // Path A: GeometryStage2 (MyInstanceComponent)
-                MyInstanceComponent instComp = actor.GetComponent<MyInstanceComponent>();
-                if (instComp != null)
+                if (actor.IsVisible)
                 {
-                    draws += DrawInstanceComponent(rc, ctx, meshCb, actor, instComp, camPos, vpAt0, gridColor, xrayFlag, alpha, rimStrength);
-                }
+                    // Path A: GeometryStage2 (MyInstanceComponent)
+                    MyInstanceComponent instComp = actor.GetComponent<MyInstanceComponent>();
+                    if (instComp != null)
+                    {
+                        draws += DrawInstanceComponent(rc, ctx, meshCb, actor, instComp, camPos, vpAt0, gridColor, xrayFlag, alpha, rimStrength);
+                    }
 
-                // Path B: Old pipeline & instanced cubes (MyRenderableComponent)
-                MyRenderableComponent rendComp = actor.GetComponent<MyRenderableComponent>();
-                if (rendComp != null)
-                {
-                    draws += DrawRenderableComponent(rc, ctx, meshCb, actor, rendComp, camPos, vpAt0, gridColor, xrayFlag, alpha, rimStrength);
+                    // Path B: Old pipeline & instanced cubes (MyRenderableComponent)
+                    MyRenderableComponent rendComp = actor.GetComponent<MyRenderableComponent>();
+                    if (rendComp != null)
+                    {
+                        draws += DrawRenderableComponent(rc, ctx, meshCb, actor, rendComp, camPos, vpAt0, gridColor, xrayFlag, alpha, rimStrength);
+                    }
                 }
 
                 if (depth < MaxActorDepth)
@@ -342,6 +350,12 @@ namespace SESensorView.Rendering
                         }
                     }
                 }
+            }
+
+            if (!_loggedLargeGridOnce && processed > 4096)
+            {
+                _loggedLargeGridOnce = true;
+                Log.Info("Large grid silhouette pass: roIds=" + roIds.Length + ", actors=" + processed + ", draws=" + draws);
             }
 
             return draws;
@@ -378,8 +392,7 @@ namespace SESensorView.Rendering
             Matrix worldAt0 = BuildWorldAt0(actor.WorldMatrix, camPos);
             WriteMeshConstants(rc, meshCb, worldAt0, vpAt0, gridColor, xrayFlag, alpha, rimStrength);
 
-            ctx.InputAssembler.InputLayout = _meshStdLayout;
-            rc.VertexShader.Set(_meshStdVs);
+            BindStandardMeshPipeline(rc, ctx);
             ctx.InputAssembler.SetVertexBuffers(0, new VertexBufferBinding(vb0.Buffer, stride0, 0));
             ctx.InputAssembler.SetVertexBuffers(1, new VertexBufferBinding(vb1.Buffer, stride1, 0));
             ctx.InputAssembler.SetIndexBuffer(ib.Buffer, ib.Format == MyIndexBufferFormat.UShort ? Format.R16_UInt : Format.R32_UInt, 0);
@@ -402,7 +415,7 @@ namespace SESensorView.Rendering
         {
             MyRenderLod[] lods = rendComp.Lods;
             if (lods == null || lods.Length == 0)
-                return 0;
+                return DrawRenderableDirectLod0(rc, ctx, meshCb, actor, rendComp, camPos, vpAt0, gridColor, xrayFlag, alpha, rimStrength);
 
             int lodIdx = rendComp.CurrentLod;
             if (lodIdx < 0 || lodIdx >= lods.Length)
@@ -460,16 +473,14 @@ namespace SESensorView.Rendering
                     int instStride = instVb.ByteSize / instVb.ElementCount;
                     if (instStride == 64 && _meshCubeInstVs != null && _meshCubeInstLayout != null)
                     {
-                        ctx.InputAssembler.InputLayout = _meshCubeInstLayout;
-                        rc.VertexShader.Set(_meshCubeInstVs);
+                        BindCubeInstancedPipeline(rc, ctx);
                         ctx.InputAssembler.SetVertexBuffers(2, new VertexBufferBinding(instVb.Buffer, instStride, 0));
                         ctx.DrawIndexedInstanced(sub.IndexCount, proxy.InstanceCount, sub.StartIndex, sub.BaseVertex, proxy.StartInstance);
                         draws++;
                     }
                     else if (instStride == 32 && _meshGenInstVs != null && _meshGenInstLayout != null)
                     {
-                        ctx.InputAssembler.InputLayout = _meshGenInstLayout;
-                        rc.VertexShader.Set(_meshGenInstVs);
+                        BindGenericInstancedPipeline(rc, ctx);
                         ctx.InputAssembler.SetVertexBuffers(2, new VertexBufferBinding(instVb.Buffer, instStride, 0));
                         ctx.DrawIndexedInstanced(sub.IndexCount, proxy.InstanceCount, sub.StartIndex, sub.BaseVertex, proxy.StartInstance);
                         draws++;
@@ -477,8 +488,7 @@ namespace SESensorView.Rendering
                 }
                 else
                 {
-                    ctx.InputAssembler.InputLayout = _meshStdLayout;
-                    rc.VertexShader.Set(_meshStdVs);
+                    BindStandardMeshPipeline(rc, ctx);
                     ctx.DrawIndexed(sub.IndexCount, sub.StartIndex, sub.BaseVertex);
                     draws++;
                 }
@@ -516,8 +526,74 @@ namespace SESensorView.Rendering
             mmap.WriteAndPosition(ref mp);
             mmap.Unmap();
 
-            rc.VertexShader.SetConstantBuffer(1, meshCb);
-            rc.PixelShader.SetConstantBuffer(1, meshCb);
+        }
+
+        private void BindStandardMeshPipeline(MyRenderContext rc, DeviceContext ctx)
+        {
+            if (_boundVsMode == 1)
+                return;
+            ctx.InputAssembler.InputLayout = _meshStdLayout;
+            rc.VertexShader.Set(_meshStdVs);
+            _boundVsMode = 1;
+        }
+
+        private void BindCubeInstancedPipeline(MyRenderContext rc, DeviceContext ctx)
+        {
+            if (_boundVsMode == 2)
+                return;
+            ctx.InputAssembler.InputLayout = _meshCubeInstLayout;
+            rc.VertexShader.Set(_meshCubeInstVs);
+            _boundVsMode = 2;
+        }
+
+        private void BindGenericInstancedPipeline(MyRenderContext rc, DeviceContext ctx)
+        {
+            if (_boundVsMode == 3)
+                return;
+            ctx.InputAssembler.InputLayout = _meshGenInstLayout;
+            rc.VertexShader.Set(_meshGenInstVs);
+            _boundVsMode = 3;
+        }
+
+        private int DrawRenderableDirectLod0(
+            MyRenderContext rc,
+            DeviceContext ctx,
+            IConstantBuffer meshCb,
+            MyActor actor,
+            MyRenderableComponent rendComp,
+            Vector3D camPos,
+            Matrix vpAt0,
+            Vector4 gridColor,
+            float xrayFlag,
+            float alpha,
+            float rimStrength)
+        {
+            MeshId model = rendComp.GetModel();
+            LodMeshId lodMesh;
+            if (model == MeshId.NULL || !MyMeshes.TryGetLodMesh(model, 0, out lodMesh) || lodMesh == LodMeshId.NULL)
+                return 0;
+
+            MyMeshBuffers bufs = lodMesh.Buffers;
+            IIndexBuffer ib = bufs.IB;
+            IVertexBuffer vb0 = bufs.VB0;
+            IVertexBuffer vb1 = bufs.VB1;
+            if (ib == null || vb0 == null || vb1 == null || ib.ElementCount <= 0 || vb0.ElementCount <= 0 || vb1.ElementCount <= 0)
+                return 0;
+
+            int stride0 = vb0.ByteSize / vb0.ElementCount;
+            int stride1 = vb1.ByteSize / vb1.ElementCount;
+            if (stride0 < 8 || stride1 < 4)
+                return 0;
+
+            Matrix worldAt0 = BuildWorldAt0(actor.WorldMatrix, camPos);
+            WriteMeshConstants(rc, meshCb, worldAt0, vpAt0, gridColor, xrayFlag, alpha, rimStrength);
+
+            BindStandardMeshPipeline(rc, ctx);
+            ctx.InputAssembler.SetVertexBuffers(0, new VertexBufferBinding(vb0.Buffer, stride0, 0));
+            ctx.InputAssembler.SetVertexBuffers(1, new VertexBufferBinding(vb1.Buffer, stride1, 0));
+            ctx.InputAssembler.SetIndexBuffer(ib.Buffer, ib.Format == MyIndexBufferFormat.UShort ? Format.R16_UInt : Format.R32_UInt, 0);
+            ctx.DrawIndexed(ib.ElementCount, 0, 0);
+            return 1;
         }
 
         private void RenderFallbackObbBoxes(

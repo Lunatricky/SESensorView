@@ -144,13 +144,10 @@ namespace SESensorView.Core
                     if (grid == null || grid.Closed || grid.MarkedForClose || grid.IsPreview)
                         continue;
 
-                    if (grid.Physics == null)
-                        continue;
-
                     bool isSmall = grid.GridSizeEnum == MyCubeSize.Small;
                     SensorRelation rel = RelationHelper.ClassifyGrid(grid);
 
-                    // Always include visible non-preview grids in Phase 2 shader highlight pass
+                    // Always include visible non-preview grids in Phase 2/5A shader highlight pass (even if static/no physics)
                     if (cfg.EnableSensorShader && grid.PositionComp != null)
                     {
                         BoundingBox localBox = grid.PositionComp.LocalAABB;
@@ -170,6 +167,9 @@ namespace SESensorView.Core
                             });
                         }
                     }
+
+                    if (grid.Physics == null)
+                        continue;
 
                     if (cfg.TrackFilter == GridTrackFilter.SmallGridsOnly && !isSmall)
                         continue;
