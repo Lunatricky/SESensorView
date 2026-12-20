@@ -70,6 +70,7 @@ namespace SESensorView.Core
 
         public static HeatmapBoxSnapshot[] RenderSnapshots => _renderSnapshots;
         public static int TotalCount => _destroyedCount + _heavyCount + _lightCount;
+        public static event Action<long, Vector3I, Vector3, Vector3, DamageSeverity> OnBlockDamageRecorded;
 
         public static void GetCounts(out int destroyed, out int heavy, out int light)
         {
@@ -523,6 +524,7 @@ namespace SESensorView.Core
             entry.HalfExtents = halfExtents;
             entry.Severity = severity;
             entry.LastEventSimTime = _simTimeSeconds;
+            OnBlockDamageRecorded?.Invoke(grid.EntityId, block.Position, localCenter, halfExtents, severity);
         }
 
         public static void Clear()

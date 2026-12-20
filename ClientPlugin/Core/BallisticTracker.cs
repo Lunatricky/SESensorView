@@ -124,6 +124,9 @@ namespace SESensorView.Core
         public static IReadOnlyList<BallisticTrack> ActiveTracks => TrackList;
         public static IReadOnlyList<BallisticImpact> ActiveImpacts => Impacts;
 
+        /// <summary>Raised for each ballistic hit (position, surface normal, heavy round, shooter relation). Used by the replay recorder.</summary>
+        public static event Action<Vector3D, Vector3, bool, SensorRelation> OnImpactRecorded;
+
         public static void UpdateSimulationTick()
         {
             MySession session = MySession.Static;
@@ -283,6 +286,8 @@ namespace SESensorView.Core
                     Relation = rel,
                     SimTimeSeconds = now
                 });
+
+                OnImpactRecorded?.Invoke(hitInfo.HitPosition, Impacts[Impacts.Count - 1].Normal, meta.IsHeavy, rel);
             }
             catch
             {

@@ -81,9 +81,17 @@ namespace SESensorView.Core
         private static double _simTimeSeconds;
 
         public static IReadOnlyCollection<TrackedObject> ActiveTracks => Tracks.Values;
+
+        /// <summary>Current script phase color (Phase 6B) for a tracked entity; 0 when untagged or not tracked.</summary>
+        public static uint GetPhaseRgba(long entityId)
+        {
+            TrackedObject t;
+            return Tracks.TryGetValue(entityId, out t) ? t.PhaseRgba : 0u;
+        }
         public static IReadOnlyList<ImpactMarker> ActiveImpacts => Impacts;
         public static GridRenderSnapshot[] RenderSnapshots => _renderSnapshots;
         public static double CurrentSimTime => _simTimeSeconds;
+        public static event Action<long, Vector3D, float, SensorRelation> OnImpactRecorded;
 
         private static uint[] CollectRenderObjectIds(MyCubeGrid grid)
         {
@@ -439,6 +447,7 @@ namespace SESensorView.Core
                 Relation = track.Relation,
                 SimTimeSeconds = _simTimeSeconds
             });
+            OnImpactRecorded?.Invoke(track.EntityId, pos, track.Speed, track.Relation);
             if (Impacts.Count > 128)
                 Impacts.RemoveAt(0);
         }

@@ -4,6 +4,7 @@ using Sandbox.Game.Entities;
 using Sandbox.Game.World;
 using Sandbox.Graphics;
 using SESensorView.Core;
+using SESensorView.Replay;
 using VRage.Game;
 using VRage.Game.Entity;
 using VRage.Game.Utils;
@@ -76,6 +77,9 @@ namespace SESensorView.Rendering
 
             // Always show the compact sim-speed banner when slow-mo or pause is active
             DrawTimeControlBanner();
+
+            // Always show the REC indicator while recording a replay
+            DrawRecordingBanner();
 
             Config cfg = Config.Current;
             if (!cfg.Enabled)
@@ -530,6 +534,53 @@ namespace SESensorView.Rendering
                 scale,
                 borderColor,
                 MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_TOP,
+                useFullClientArea: true);
+        }
+
+        private static void DrawRecordingBanner()
+        {
+            if (!ReplayRecorder.IsRecording)
+                return;
+
+            double elapsed = ReplayRecorder.ElapsedSeconds;
+            int mins = (int)(elapsed / 60.0);
+            int secs = (int)(elapsed % 60.0);
+            double kb = ReplayRecorder.BytesWritten / 1024.0;
+            string sizeStr = kb >= 1024.0
+                ? string.Format("{0:0.0} MB", kb / 1024.0)
+                : string.Format("{0:0} KB", kb);
+
+            string text = string.Format("REC {0:00}:{1:00}  |  {2}  |  {3} ENT", mins, secs, sizeStr, ReplayRecorder.EntityCount);
+            const float scale = 0.62f;
+            Vector2 textSize = MyGuiManager.MeasureString(MyFontEnum.White, text, scale);
+            float padX = 0.010f;
+            float padY = 0.005f;
+            Vector2 boxSize = new Vector2(textSize.X + padX * 2f, textSize.Y + padY * 2f);
+            Vector2 topLeft = new Vector2(0.015f, 0.025f);
+
+            MyGuiManager.DrawSpriteBatch(
+                BlankTexture,
+                topLeft,
+                boxSize,
+                new Color(28, 8, 10, 210),
+                MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
+                useFullClientArea: true);
+
+            MyGuiManager.DrawSpriteBatch(
+                BlankTexture,
+                topLeft,
+                new Vector2(0.003f, boxSize.Y),
+                new Color(255, 55, 55, 255),
+                MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
+                useFullClientArea: true);
+
+            MyGuiManager.DrawString(
+                MyFontEnum.White,
+                text,
+                new Vector2(topLeft.X + padX + 0.002f, topLeft.Y + padY),
+                scale,
+                new Color(255, 95, 95, 255),
+                MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
                 useFullClientArea: true);
         }
 

@@ -2,6 +2,7 @@ using System;
 using HarmonyLib;
 using Sandbox.Game.World;
 using SESensorView.Core;
+using SESensorView.Replay;
 using VRage.Library.Utils;
 
 namespace SESensorView.Patches
@@ -43,6 +44,7 @@ namespace SESensorView.Patches
                 BallisticTracker.UpdateSimulationTick();
                 TacticalOverlayManager.UpdateSimulationTick();
                 RangeOverlayManager.UpdateSimulationTick();
+                ReplayRecorder.UpdateSimulationTick();
             }
             catch (Exception ex)
             {
@@ -61,6 +63,7 @@ namespace SESensorView.Patches
             BallisticTracker.ResetSession();
             TacticalOverlayManager.ResetSession();
             RangeOverlayManager.ResetSession();
+            ReplayRecorder.ResetSession();
         }
     }
 }

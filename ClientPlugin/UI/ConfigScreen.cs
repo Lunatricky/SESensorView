@@ -48,6 +48,7 @@ namespace SESensorView.UI
             AddCheckboxRow("Impact / Destruction Markers", leftLabelX, leftCheckX, yL, cfg.ShowImpactMarkers, v => cfg.ShowImpactMarkers = v); yL += step;
             AddCheckboxRow("Post-Hit Damage Heatmap (Ctrl+Alt+H)", leftLabelX, leftCheckX, yL, cfg.ShowDamageHeatmap, v => cfg.ShowDamageHeatmap = v); yL += step;
             AddCheckboxRow("Velocity Vector Lines", leftLabelX, leftCheckX, yL, cfg.ShowVelocityVectors, v => cfg.ShowVelocityVectors = v); yL += step;
+            AddCheckboxRow("Auto-Record Replays (SP, Ctrl+Alt+R)", leftLabelX, leftCheckX, yL, cfg.AutoRecordInSp, v => cfg.AutoRecordInSp = v); yL += step;
             AddCheckboxRow("Small Grids Only (Missiles)", leftLabelX, leftCheckX, yL, cfg.TrackFilter == GridTrackFilter.SmallGridsOnly, v =>
             {
                 cfg.TrackFilter = v ? GridTrackFilter.SmallGridsOnly : GridTrackFilter.AllMovingGrids;
@@ -66,6 +67,7 @@ namespace SESensorView.UI
             AddCheckboxRow("Track Ballistic Projectiles", rightLabelX, rightCheckX, yR, cfg.TrackBallistics, v => cfg.TrackBallistics = v); yR += step;
             AddCheckboxRow("Per-Bullet Labels in Slow-Mo", rightLabelX, rightCheckX, yR, cfg.IndividualBulletsInSlowMo, v => cfg.IndividualBulletsInSlowMo = v); yR += step;
             AddCheckboxRow("Torch Server Track Sync (MP)", rightLabelX, rightCheckX, yR, cfg.UseServerSync, v => cfg.UseServerSync = v); yR += step;
+            AddCheckboxRow("Replay Outer-Hull Proxy Meshes", rightLabelX, rightCheckX, yR, cfg.IncludeReplayProxyMeshes, v => cfg.IncludeReplayProxyMeshes = v); yR += step;
 
             float y = Math.Max(yL, yR) + 0.015f;
             const float sliderLabelX = -0.25f;
@@ -75,12 +77,13 @@ namespace SESensorView.UI
             AddSliderRow("Min Speed (m/s)", sliderLabelX, sliderX, y, 0f, 50f, cfg.MinSpeedMetersPerSec, true, v => cfg.MinSpeedMetersPerSec = v); y += sliderStep;
             AddSliderRow("Trail Lifetime (s)", sliderLabelX, sliderX, y, 10f, 300f, cfg.TrailLifetimeSeconds, true, v => cfg.TrailLifetimeSeconds = v); y += sliderStep;
             AddSliderRow("Trail Thickness", sliderLabelX, sliderX, y, 0.05f, 1.5f, cfg.TrailThickness, false, v => cfg.TrailThickness = v); y += sliderStep;
-            AddSliderRow("Telemetry Range (m)", sliderLabelX, sliderX, y, 500f, 30000f, cfg.MaxTelemetryDistanceMeters, true, v => cfg.MaxTelemetryDistanceMeters = v); y += sliderStep + 0.014f;
+            AddSliderRow("Telemetry Range (m)", sliderLabelX, sliderX, y, 500f, 30000f, cfg.MaxTelemetryDistanceMeters, true, v => cfg.MaxTelemetryDistanceMeters = v); y += sliderStep;
+            AddSliderRow("Replay Rate (Hz)", sliderLabelX, sliderX, y, 15f, 60f, cfg.ReplayRecordRateHz, true, v => cfg.ReplayRecordRateHz = (int)Math.Round(v)); y += sliderStep + 0.014f;
 
             Controls.Add(new MyGuiControlLabel(
                 position: new Vector2(0f, y),
-                text: "Hotkeys (Ctrl+Alt+): V Toggle | X X-Ray | H Heatmap | C Clear | -/+ Speed | P Pause | . Step",
-                textScale: 0.58f,
+                text: "Hotkeys (Ctrl+Alt+): V Toggle | X X-Ray | H Heatmap | R Rec | C Clear | -/+ Speed | P Pause | . Step",
+                textScale: 0.56f,
                 font: MyFontEnum.Blue,
                 originAlign: MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER));
 
