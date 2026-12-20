@@ -403,6 +403,8 @@ namespace SESensorView.Core
                     label = label.Substring(0, 18);
             }
 
+            label = AmmoNameHelper.Resolve(ammoDef, label);
+
             cached = new AmmoMeta
             {
                 Label = label,
@@ -428,6 +430,7 @@ namespace SESensorView.Core
 
         public static void ResetSession()
         {
+            AmmoNameHelper.Clear();
             if (_hitHooked && MyProjectiles.Static != null)
             {
                 try { MyProjectiles.Static.RemoveOnHitInterceptor(OnProjectileHit); } catch { }

@@ -217,7 +217,7 @@ namespace SESensorView.Core
                     float speed = (float)vel.Length();
                     SensorRelation rel = RelationHelper.ClassifyOwner(missile.Owner, localPlayerId);
 
-                    UpdateTrack(missile.EntityId, "Rocket", true, true, false, rel, pos, vel, speed, 1, cfg);
+                    UpdateTrack(missile.EntityId, AmmoNameHelper.Resolve(missile.AmmoDefinition, "Rocket"), true, true, false, rel, pos, vel, speed, 1, cfg);
                     SeenThisTick.Add(missile.EntityId);
                 }
             }
