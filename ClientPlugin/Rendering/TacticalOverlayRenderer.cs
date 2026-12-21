@@ -79,18 +79,13 @@ namespace SESensorView.Rendering
                     continue;
 
                 Vector3D dir = delta / dist;
-                Vector3D mid = (entry.SourcePos + entry.TargetPos) * 0.5;
-                double camDist = Math.Max(1.0, Vector3D.Distance(camPos, mid));
-
-                // Distance-scaled width: ~3-4 px on screen regardless of range (old 0.14-1.4 m world width
-                // was ~1 px at 500-800 m, and WeaponLaser's soft falloff made it effectively invisible)
-                float thick = MathHelper.Clamp((float)(camDist * 0.0045), 0.35f, 4.0f);
 
                 Color c;
+                float mutualMult = 1.0f;
                 if (entry.IsMutual)
                 {
                     c = Color.Lerp(MutualLockColorA, MutualLockColorB, pulse * 0.45f);
-                    thick *= 1.35f;
+                    mutualMult = 1.35f;
                 }
                 else
                 {
@@ -105,26 +100,42 @@ namespace SESensorView.Rendering
                     Math.Min(1f, c.B / 255f * 0.5f + 0.5f),
                     0.95f);
 
-                // Outer glow + bright core, continuous A -> B
-                DrawBeam(entry.SourcePos, dir, dist, thick * 2.2f, glow, blendType, 1.5f);
-                DrawBeam(entry.SourcePos, dir, dist, thick, core, blendType, 3.0f);
-                DrawBeam(entry.SourcePos, dir, dist, thick * 0.4f, hot, blendType, 3.0f);
+                // Segment long beams so each quad faces the camera cleanly and maintains uniform
+                // ~3-4 px screen width from near ships (80 m) to distant bases (1.5+ km)
+                int segments = MathHelper.Clamp((int)Math.Ceiling(dist / 80.0), 1, 20);
+                double segLen = dist / segments;
+                for (int s = 0; s < segments; s++)
+                {
+                    Vector3D segStart = entry.SourcePos + dir * (s * segLen);
+                    Vector3D segMid = segStart + dir * (segLen * 0.5);
+                    double segCamDist = Math.Max(1.0, Vector3D.Distance(camPos, segMid));
+                    float thick = MathHelper.Clamp((float)(segCamDist * 0.0042), 0.22f, 4.0f) * mutualMult;
 
-                // Large, distance-scaled arrowheads at 30% / 70% (clear of the midpoint LOCK card)
-                double arrowLen = Math.Min(MathHelper.Clamp(camDist * 0.035, 3.0, 160.0), dist * 0.18);
-                float arrowThick = thick * 1.25f;
+                    DrawBeam(segStart, dir, segLen, thick * 2.2f, glow, blendType, 1.5f);
+                    DrawBeam(segStart, dir, segLen, thick, core, blendType, 3.0f);
+                    DrawBeam(segStart, dir, segLen, thick * 0.4f, hot, blendType, 3.0f);
+                }
+
+                // Distance-scaled arrowheads at 30% / 70% (each sized for its own camera distance,
+                // clear of the midpoint LOCK card)
                 Vector3D p30 = entry.SourcePos + dir * (dist * 0.30);
                 Vector3D p70 = entry.SourcePos + dir * (dist * 0.70);
+                double camDist30 = Math.Max(1.0, Vector3D.Distance(camPos, p30));
+                double camDist70 = Math.Max(1.0, Vector3D.Distance(camPos, p70));
+                double arrowLen30 = Math.Min(MathHelper.Clamp(camDist30 * 0.032, 2.5, 120.0), dist * 0.16);
+                double arrowLen70 = Math.Min(MathHelper.Clamp(camDist70 * 0.032, 2.5, 120.0), dist * 0.16);
+                float arrowThick30 = MathHelper.Clamp((float)(camDist30 * 0.0042), 0.22f, 4.0f) * mutualMult * 1.25f;
+                float arrowThick70 = MathHelper.Clamp((float)(camDist70 * 0.0042), 0.22f, 4.0f) * mutualMult * 1.25f;
 
                 if (entry.IsMutual)
                 {
-                    DrawArrowhead(p30, -dir, arrowLen, arrowThick, core, hot, camPos, blendType);
-                    DrawArrowhead(p70, dir, arrowLen, arrowThick, core, hot, camPos, blendType);
+                    DrawArrowhead(p30, -dir, arrowLen30, arrowThick30, core, hot, camPos, blendType);
+                    DrawArrowhead(p70, dir, arrowLen70, arrowThick70, core, hot, camPos, blendType);
                 }
                 else
                 {
-                    DrawArrowhead(p30, dir, arrowLen, arrowThick, core, hot, camPos, blendType);
-                    DrawArrowhead(p70, dir, arrowLen, arrowThick, core, hot, camPos, blendType);
+                    DrawArrowhead(p30, dir, arrowLen30, arrowThick30, core, hot, camPos, blendType);
+                    DrawArrowhead(p70, dir, arrowLen70, arrowThick70, core, hot, camPos, blendType);
                 }
             }
         }

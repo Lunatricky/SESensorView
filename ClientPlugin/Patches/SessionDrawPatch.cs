@@ -6,7 +6,7 @@ using SESensorView.Replay;
 
 namespace SESensorView.Patches
 {
-    [HarmonyPatch(typeof(MySession), nameof(MySession.Draw))]
+    [HarmonyPatch(typeof(MySession), nameof(MySession.DrawSync))]
     internal static class SessionDrawPatch
     {
         [HarmonyPostfix]

@@ -5,7 +5,7 @@ using VRage.Input;
 
 namespace SESensorView.Core
 {
-    /// <summary>Client-only chat commands: /svhelp and /svkeys list the active SESensorView keybinds.</summary>
+    /// <summary>Client-only chat commands: /svhelp, /svkeys, /svconfig, /svsettings.</summary>
     internal static class ChatCommands
     {
         private const string Sender = "SensorView";
@@ -54,19 +54,33 @@ namespace SESensorView.Core
                 return;
 
             string cmd = messageText.Trim();
-            if (!string.Equals(cmd, "/svhelp", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(cmd, "/svkeys", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(cmd, "/svhelp", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(cmd, "/svkeys", StringComparison.OrdinalIgnoreCase))
+            {
+                sendToOthers = false;
+                try
+                {
+                    ShowKeybinds();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "ChatCommands.ShowKeybinds");
+                }
                 return;
-
-            sendToOthers = false;
-
-            try
-            {
-                ShowKeybinds();
             }
-            catch (Exception ex)
+
+            if (string.Equals(cmd, "/svconfig", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(cmd, "/svsettings", StringComparison.OrdinalIgnoreCase))
             {
-                Log.Error(ex, "ChatCommands.ShowKeybinds");
+                sendToOthers = false;
+                try
+                {
+                    Plugin.Instance?.OpenConfigDialog();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "ChatCommands.OpenConfigDialog");
+                }
             }
         }
 
@@ -81,7 +95,7 @@ namespace SESensorView.Core
             var sb = new StringBuilder(512);
             sb.Append("Keybinds").Append(cfg.HotkeysEnabled ? "" : " (hotkeys DISABLED in config)").Append(":\n");
             Line(sb, "Toggle Sensor View", mod + KeyName(cfg.ToggleOverlayKey));
-            Line(sb, "Settings UI", mod + KeyName(cfg.OpenSettingsKey));
+            Line(sb, "Settings UI", mod + KeyName(cfg.OpenSettingsKey) + " (or /svconfig)");
             Line(sb, "X-Ray Mode", mod + KeyName(cfg.ToggleXRayKey));
             Line(sb, "Clear Trails/Heatmap/Overlays", mod + KeyName(cfg.ClearTrailsKey));
             Line(sb, "Damage Heatmap", mod + KeyName(cfg.ToggleHeatmapKey));
@@ -92,7 +106,7 @@ namespace SESensorView.Core
             Line(sb, "Record Replay", mod + KeyName(cfg.ToggleRecordKey));
             Line(sb, "Replay Browser", mod + KeyName(cfg.OpenReplayBrowserKey) + " (or Settings > Replays...)");
             Line(sb, "Playback Scrubber", "Play/Pause, Reverse, +/-1 frame & speed buttons in the Replay Browser");
-            sb.Append("Chat: /svhelp or /svkeys shows this list.");
+            sb.Append("Chat: /svhelp (/svkeys) lists keybinds; /svconfig (/svsettings) opens Settings.");
 
             utils.ShowMessage(Sender, sb.ToString());
         }

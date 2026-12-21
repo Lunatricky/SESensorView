@@ -83,7 +83,7 @@ namespace SESensorView.UI
 
             Controls.Add(new MyGuiControlLabel(
                 position: new Vector2(0f, y),
-                text: "Hotkeys (Ctrl+Alt+): V Toggle | X X-Ray | H Heatmap | R Rec | L Replays | C Clear | -/+ Spd | P Pause | . Step | Chat: /svhelp",
+                text: "Hotkeys (Ctrl+Alt+): V Toggle | O Settings | X X-Ray | H Heatmap | R Rec | L Replays | C Clear | -/+ Spd | P Pause | . Step | /svhelp /svconfig",
                 textScale: 0.56f,
                 font: MyFontEnum.Blue,
                 originAlign: MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER));

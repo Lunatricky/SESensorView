@@ -75,7 +75,7 @@ namespace SESensorView
         public MyKeys FasterTimeKey { get; set; } = MyKeys.OemPlus;
         public MyKeys PauseTimeKey { get; set; } = MyKeys.P;
         public MyKeys StepTickKey { get; set; } = MyKeys.OemPeriod;
-        public MyKeys OpenSettingsKey { get; set; } = MyKeys.OemSemicolon;
+        public MyKeys OpenSettingsKey { get; set; } = MyKeys.O;
         public MyKeys OpenReplayBrowserKey { get; set; } = MyKeys.L;
 
         private static string GetConfigPath()
@@ -101,7 +101,18 @@ namespace SESensorView
                     var loaded = serializer.Deserialize(stream) as Config;
                     Current = loaded ?? new Config();
                 }
+                bool migrated = false;
+                if (Current.OpenSettingsKey == MyKeys.OemSemicolon)
+                {
+                    Current.OpenSettingsKey = MyKeys.O;
+                    migrated = true;
+                }
                 Current.Clamp();
+                if (migrated)
+                {
+                    Save();
+                    Log.Info("Migrated OpenSettingsKey from OemSemicolon to O (Ctrl+Alt+O)");
+                }
                 Log.Info("Loaded config from " + path);
             }
             catch (Exception ex)
