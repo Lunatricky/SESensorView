@@ -11,8 +11,6 @@ namespace SESensorView.Rendering
     internal static class TacticalOverlayRenderer
     {
         private static readonly MyStringId LineMaterial = MyStringId.GetOrCompute("WeaponLaser");
-        private static readonly Color MutualLockColorA = new Color(255, 80, 235, 255);  // Bright magenta
-        private static readonly Color MutualLockColorB = new Color(255, 215, 70, 255);  // Gold pulse
         private static readonly Color CpaMarkerColor = new Color(255, 200, 65, 255);    // Warm amber
 
         private const int ConeSegments = 8;
@@ -80,64 +78,94 @@ namespace SESensorView.Rendering
 
                 Vector3D dir = delta / dist;
 
-                Color c;
-                float mutualMult = 1.0f;
-                if (entry.IsMutual)
-                {
-                    c = Color.Lerp(MutualLockColorA, MutualLockColorB, pulse * 0.45f);
-                    mutualMult = 1.35f;
-                }
-                else
-                {
-                    c = RelationHelper.GetColor(entry.SourceRelation);
-                }
+                // Each half / arrowhead is colored by the grid doing the locking (its Sensor View
+                // relation color). One-way A -> B: whole beam in A's color. Mutual A <-> B: A's half
+                // + arrow in A's color, B's half + arrow in B's color.
+                Color srcCol = RelationHelper.GetColor(entry.SourceRelation);
+                Color tgtCol = entry.IsMutual ? RelationHelper.GetColor(entry.TargetRelation) : srcCol;
+                float mutualMult = entry.IsMutual ? 1.2f : 1.0f;
+                float boost = entry.IsMutual ? 1.0f + 0.35f * pulse : 1.0f;
 
-                Vector4 core = new Vector4(c.R / 255f, c.G / 255f, c.B / 255f, 0.95f);
-                Vector4 glow = new Vector4(c.R / 255f, c.G / 255f, c.B / 255f, 0.35f);
-                Vector4 hot = new Vector4(
-                    Math.Min(1f, c.R / 255f * 0.5f + 0.5f),
-                    Math.Min(1f, c.G / 255f * 0.5f + 0.5f),
-                    Math.Min(1f, c.B / 255f * 0.5f + 0.5f),
-                    0.95f);
+                Vector3D mid = entry.SourcePos + dir * (dist * 0.5);
+                DrawLockSpan(entry.SourcePos, dir, dist * 0.5, srcCol, camPos, mutualMult, boost, depthRead, blendType);
+                DrawLockSpan(mid, dir, dist * 0.5, tgtCol, camPos, mutualMult, boost, depthRead, blendType);
 
-                // Segment long beams so each quad faces the camera cleanly and maintains uniform
-                // ~3-4 px screen width from near ships (80 m) to distant bases (1.5+ km)
-                int segments = MathHelper.Clamp((int)Math.Ceiling(dist / 80.0), 1, 20);
-                double segLen = dist / segments;
-                for (int s = 0; s < segments; s++)
-                {
-                    Vector3D segStart = entry.SourcePos + dir * (s * segLen);
-                    Vector3D segMid = segStart + dir * (segLen * 0.5);
-                    double segCamDist = Math.Max(1.0, Vector3D.Distance(camPos, segMid));
-                    float thick = MathHelper.Clamp((float)(segCamDist * 0.0042), 0.22f, 4.0f) * mutualMult;
-
-                    DrawBeam(segStart, dir, segLen, thick * 2.2f, glow, blendType, 1.5f);
-                    DrawBeam(segStart, dir, segLen, thick, core, blendType, 3.0f);
-                    DrawBeam(segStart, dir, segLen, thick * 0.4f, hot, blendType, 3.0f);
-                }
-
-                // Distance-scaled arrowheads at 30% / 70% (each sized for its own camera distance,
-                // clear of the midpoint LOCK card)
+                // Distance-scaled arrowheads at 30% / 70% (clear of the midpoint LOCK card)
                 Vector3D p30 = entry.SourcePos + dir * (dist * 0.30);
                 Vector3D p70 = entry.SourcePos + dir * (dist * 0.70);
-                double camDist30 = Math.Max(1.0, Vector3D.Distance(camPos, p30));
-                double camDist70 = Math.Max(1.0, Vector3D.Distance(camPos, p70));
-                double arrowLen30 = Math.Min(MathHelper.Clamp(camDist30 * 0.032, 2.5, 120.0), dist * 0.16);
-                double arrowLen70 = Math.Min(MathHelper.Clamp(camDist70 * 0.032, 2.5, 120.0), dist * 0.16);
-                float arrowThick30 = MathHelper.Clamp((float)(camDist30 * 0.0042), 0.22f, 4.0f) * mutualMult * 1.25f;
-                float arrowThick70 = MathHelper.Clamp((float)(camDist70 * 0.0042), 0.22f, 4.0f) * mutualMult * 1.25f;
-
                 if (entry.IsMutual)
                 {
-                    DrawArrowhead(p30, -dir, arrowLen30, arrowThick30, core, hot, camPos, blendType);
-                    DrawArrowhead(p70, dir, arrowLen70, arrowThick70, core, hot, camPos, blendType);
+                    // On A's side: B -> A arrow in B's color; on B's side: A -> B arrow in A's color
+                    DrawLockArrow(p30, -dir, dist, tgtCol, camPos, mutualMult, boost, depthRead, blendType);
+                    DrawLockArrow(p70, dir, dist, srcCol, camPos, mutualMult, boost, depthRead, blendType);
                 }
                 else
                 {
-                    DrawArrowhead(p30, dir, arrowLen30, arrowThick30, core, hot, camPos, blendType);
-                    DrawArrowhead(p70, dir, arrowLen70, arrowThick70, core, hot, camPos, blendType);
+                    DrawLockArrow(p30, dir, dist, srcCol, camPos, mutualMult, boost, depthRead, blendType);
+                    DrawLockArrow(p70, dir, dist, srcCol, camPos, mutualMult, boost, depthRead, blendType);
                 }
             }
+        }
+
+        private static Vector4 Hdr(Color c, float alpha, float gain)
+        {
+            return new Vector4(c.R / 255f * gain, c.G / 255f * gain, c.B / 255f * gain, alpha);
+        }
+
+        private static Vector4 HotOf(Color c, float boost)
+        {
+            return new Vector4(
+                Math.Min(1f, c.R / 255f * 0.6f + 0.4f) * 2f * boost,
+                Math.Min(1f, c.G / 255f * 0.6f + 0.4f) * 2f * boost,
+                Math.Min(1f, c.B / 255f * 0.6f + 0.4f) * 2f * boost,
+                1f);
+        }
+
+        private static void DrawLockSpan(Vector3D start, Vector3D dir, double len, Color c, Vector3D camPos, float mult, float boost, bool depthRead, MyBillboard.BlendTypeEnum blendType)
+        {
+            // AdditiveTop billboards add color*intensity onto the scene: the old 0.35-alpha glow at
+            // intensity 1.5 washed out against bright fog. Use full-strength HDR color, higher intensity,
+            // wider beams, plus a crisp always-visible debug-line core (same draw path as the cones).
+            Vector4 glow = Hdr(c, 0.6f, 0.9f * boost);
+            Vector4 core = Hdr(c, 1f, 1.6f * boost);
+            Vector4 hot = HotOf(c, boost);
+
+            int segments = MathHelper.Clamp((int)Math.Ceiling(len / 80.0), 1, 20);
+            double segLen = len / segments;
+            for (int s = 0; s < segments; s++)
+            {
+                Vector3D segStart = start + dir * (s * segLen);
+                Vector3D segMid = segStart + dir * (segLen * 0.5);
+                double segCamDist = Math.Max(1.0, Vector3D.Distance(camPos, segMid));
+                float thick = MathHelper.Clamp((float)(segCamDist * 0.0055), 0.3f, 6.0f) * mult;
+
+                DrawBeam(segStart, dir, segLen, thick * 2.6f, glow, blendType, 4.0f);
+                DrawBeam(segStart, dir, segLen, thick, core, blendType, 8.0f);
+                DrawBeam(segStart, dir, segLen, thick * 0.4f, hot, blendType, 10.0f);
+            }
+
+            Color line = new Color(c.R, c.G, c.B, (byte)255);
+            MyRenderProxy.DebugDrawLine3D(start, start + dir * len, line, line, depthRead, false);
+        }
+
+        private static void DrawLockArrow(Vector3D tip, Vector3D dir, double lockDist, Color c, Vector3D camPos, float mult, float boost, bool depthRead, MyBillboard.BlendTypeEnum blendType)
+        {
+            double camDist = Math.Max(1.0, Vector3D.Distance(camPos, tip));
+            double len = Math.Min(MathHelper.Clamp(camDist * 0.06, 4.0, 200.0), lockDist * 0.2);
+            float thick = MathHelper.Clamp((float)(camDist * 0.0055), 0.3f, 6.0f) * mult * 1.6f;
+            DrawArrowhead(tip, dir, len, thick, Hdr(c, 1f, 1.8f * boost), HotOf(c, boost), camPos, blendType);
+
+            // Crisp debug-line outline of the chevron so the direction reads at any range
+            Vector3D toCam = camPos - tip;
+            Vector3D side = Vector3D.Cross(dir, toCam);
+            double sl = side.Length();
+            if (sl < 1e-6)
+                return;
+            side /= sl;
+            Vector3D back = tip - dir * len;
+            Color line = new Color(c.R, c.G, c.B, (byte)255);
+            MyRenderProxy.DebugDrawLine3D(tip, back + side * (len * 0.6), line, line, depthRead, false);
+            MyRenderProxy.DebugDrawLine3D(tip, back - side * (len * 0.6), line, line, depthRead, false);
         }
 
         private static void DrawBeam(Vector3D origin, Vector3D dir, double length, float thickness, Vector4 color, MyBillboard.BlendTypeEnum blendType, float intensity)

@@ -289,9 +289,10 @@ namespace SESensorView.Core
             for (int i = 0; i < ToRemove.Count; i++)
                 Tracks.Remove(ToRemove[i]);
 
+            double impactCutoff = _simTimeSeconds - Math.Min(cfg.TrailLifetimeSeconds, cfg.ImpactMarkerLifetimeSeconds);
             for (int i = Impacts.Count - 1; i >= 0; i--)
             {
-                if (Impacts[i].SimTimeSeconds < cutoff)
+                if (Impacts[i].SimTimeSeconds < impactCutoff)
                     Impacts.RemoveAt(i);
             }
         }

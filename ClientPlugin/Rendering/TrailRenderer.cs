@@ -97,7 +97,7 @@ namespace SESensorView.Rendering
                 {
                     ImpactMarker m = impacts[i];
                     float age = (float)(now - m.SimTimeSeconds);
-                    float alpha = MathHelper.Clamp(1.0f - (age / maxAge), 0.15f, 0.9f);
+                    float alpha = MathHelper.Clamp(1.0f - (age / Math.Min(maxAge, cfg.ImpactMarkerLifetimeSeconds)), 0.15f, 0.9f);
                     Color c = RelationHelper.GetColor(m.Relation);
 
                     MyRenderProxy.DebugDrawSphere(
@@ -134,7 +134,8 @@ namespace SESensorView.Rendering
             if (cfg.ShowTrails)
             {
                 var tracks = BallisticTracker.ActiveTracks;
-                float lightMaxAge = Math.Min(maxAge, 12.0f);
+                float heavyMaxAge = Math.Min(maxAge, cfg.ImpactMarkerLifetimeSeconds);
+                float lightMaxAge = Math.Min(heavyMaxAge, 4.0f);
 
                 for (int t = 0; t < tracks.Count; t++)
                 {
@@ -179,13 +180,14 @@ namespace SESensorView.Rendering
             if (cfg.ShowImpactMarkers)
             {
                 var impacts = BallisticTracker.ActiveImpacts;
-                float lightMaxAge = Math.Min(maxAge, 12.0f);
+                float heavyMaxAge = Math.Min(maxAge, cfg.ImpactMarkerLifetimeSeconds);
+                float lightMaxAge = Math.Min(heavyMaxAge, 4.0f);
 
                 for (int i = 0; i < impacts.Count; i++)
                 {
                     BallisticImpact imp = impacts[i];
                     float age = (float)(now - imp.SimTimeSeconds);
-                    float life = imp.IsHeavy ? maxAge : lightMaxAge;
+                    float life = imp.IsHeavy ? heavyMaxAge : lightMaxAge;
                     float alpha = MathHelper.Clamp(1.0f - (age / life), 0.12f, 0.95f);
                     Color c = RelationHelper.GetColor(imp.Relation);
                     Color faded = new Color(c.R, c.G, c.B, (byte)(alpha * 255f));

@@ -662,7 +662,6 @@ namespace SESensorView.Rendering
                 return;
 
             float scale = Math.Max(0.46f, cfg.TelemetryTextScale * 0.90f);
-            Color mutualAccent = new Color(255, 100, 235, 255);
 
             for (int i = 0; i < locks.Count; i++)
             {
@@ -694,7 +693,7 @@ namespace SESensorView.Rendering
                     ? string.Format("MUTUAL LOCK: {0} <-> {1} [{2}]", src, tgt, distStr)
                     : string.Format("LOCK: {0} -> {1} [{2}]", src, tgt, distStr);
 
-                Color accent = entry.IsMutual ? mutualAccent : RelationHelper.GetColor(entry.SourceRelation);
+                Color accent = RelationHelper.GetColor(entry.SourceRelation); // locker's relation color (mutual: A's color; beam halves show both)
                 Vector2 screenNorm = new Vector2((float)((ndc.X + 1.0) * 0.5), (float)((1.0 - ndc.Y) * 0.5));
                 // Sit the card above the line so it never hides the beam or its arrowheads
                 float lk = DistanceScale(Math.Sqrt(distSq));

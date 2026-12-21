@@ -223,10 +223,12 @@ namespace SESensorView.Core
                 }
             }
 
-            // Prune expired ballistic impact ticks
+            // Prune expired ballistic impact ticks (short-lived hit markers)
+            double impactHeavyLifetime = Math.Min(heavyLifetime, cfg.ImpactMarkerLifetimeSeconds);
+            double impactLightLifetime = Math.Min(impactHeavyLifetime, 4.0);
             for (int i = Impacts.Count - 1; i >= 0; i--)
             {
-                double maxAge = Impacts[i].IsHeavy ? heavyLifetime : lightLifetime;
+                double maxAge = Impacts[i].IsHeavy ? impactHeavyLifetime : impactLightLifetime;
                 if ((now - Impacts[i].SimTimeSeconds) > maxAge)
                     Impacts.RemoveAt(i);
             }

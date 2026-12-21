@@ -49,6 +49,7 @@ namespace SESensorView
         public int MaxTrailPoints { get; set; } = 600;
         public int SampleIntervalTicks { get; set; } = 2;
         public float TrailLifetimeSeconds { get; set; } = 90.0f;
+        public float ImpactMarkerLifetimeSeconds { get; set; } = 7.0f; // hit markers fade out fast (was tied to 90 s trail lifetime)
         public float HeatmapLifetimeSeconds { get; set; } = 180.0f;
 
         // Replay recording (Phase 4A)
@@ -75,7 +76,7 @@ namespace SESensorView
         public MyKeys FasterTimeKey { get; set; } = MyKeys.OemPlus;
         public MyKeys PauseTimeKey { get; set; } = MyKeys.P;
         public MyKeys StepTickKey { get; set; } = MyKeys.OemPeriod;
-        public MyKeys OpenSettingsKey { get; set; } = MyKeys.O;
+        public MyKeys OpenSettingsKey { get; set; } = MyKeys.K;
         public MyKeys OpenReplayBrowserKey { get; set; } = MyKeys.L;
 
         private static string GetConfigPath()
@@ -102,16 +103,16 @@ namespace SESensorView
                     Current = loaded ?? new Config();
                 }
                 bool migrated = false;
-                if (Current.OpenSettingsKey == MyKeys.OemSemicolon)
+                if (Current.OpenSettingsKey == MyKeys.OemSemicolon || Current.OpenSettingsKey == MyKeys.O)
                 {
-                    Current.OpenSettingsKey = MyKeys.O;
+                    Current.OpenSettingsKey = MyKeys.K;
                     migrated = true;
                 }
                 Current.Clamp();
                 if (migrated)
                 {
                     Save();
-                    Log.Info("Migrated OpenSettingsKey from OemSemicolon to O (Ctrl+Alt+O)");
+                    Log.Info("Migrated OpenSettingsKey from ; / O to K (Ctrl+Alt+K)");
                 }
                 Log.Info("Loaded config from " + path);
             }
@@ -157,6 +158,8 @@ namespace SESensorView
             if (SampleIntervalTicks < 1) SampleIntervalTicks = 1;
             if (SampleIntervalTicks > 30) SampleIntervalTicks = 30;
             if (TrailLifetimeSeconds < 5f) TrailLifetimeSeconds = 5f;
+            if (ImpactMarkerLifetimeSeconds < 1f) ImpactMarkerLifetimeSeconds = 1f;
+            if (ImpactMarkerLifetimeSeconds > 120f) ImpactMarkerLifetimeSeconds = 120f;
             if (TrailLifetimeSeconds > 600f) TrailLifetimeSeconds = 600f;
             if (HeatmapLifetimeSeconds < 10f) HeatmapLifetimeSeconds = 10f;
             if (HeatmapLifetimeSeconds > 600f) HeatmapLifetimeSeconds = 600f;
