@@ -141,6 +141,7 @@ namespace SESensorView.Core
             public string Name;
             public Vector3D Center;
             public double Radius;
+            public SensorRelation Relation;
         }
 
         private const int BlockScanIntervalTicks = 5;
@@ -151,7 +152,8 @@ namespace SESensorView.Core
         private const double CpaLauncherIgnoreMeters = 40.0;
         private const float DefaultMuzzleSpeedMps = 400.0f;
 
-        public const float CpaLifetimeSeconds = 28.0f;
+        public const float CpaLifetimeSeconds = 10.0f;
+        private const float CpaMinFlightTimeSeconds = 0.5f;
 
         private static readonly float SeekerHalfAngleRad = MathHelper.ToRadians(15.0f);
 
@@ -673,7 +675,8 @@ namespace SESensorView.Core
                         GridId = grid.EntityId,
                         Name = string.IsNullOrEmpty(grid.DisplayName) ? "Grid" : grid.DisplayName,
                         Center = grid.PositionComp.WorldAABB.Center,
-                        Radius = grid.PositionComp.WorldVolume.Radius
+                        Radius = grid.PositionComp.WorldVolume.Radius,
+                        Relation = RelationHelper.ClassifyGrid(grid)
                     });
                 }
             }
@@ -700,6 +703,14 @@ namespace SESensorView.Core
                 {
                     TargetGridCacheEntry tgt = GridTargetsScratch[g];
                     if (tgt.GridId == track.EntityId)
+                        continue;
+
+                    // Skip friendly/same-side pairs (launch pads, allied flybys): CPA only vs hostile/other-side grids
+                    if (SameSide(track.Relation, tgt.Relation))
+                        continue;
+
+                    // Ignore the first 0.5 s of flight so launches never emit T+0.1s fake CPAs
+                    if (flightTime < CpaMinFlightTimeSeconds)
                         continue;
 
                     double centerDistSq = Vector3D.DistanceSquared(mPos, tgt.Center);
@@ -804,8 +815,23 @@ namespace SESensorView.Core
                 CpaStates.Remove(CpaKeysToRemove[i]);
         }
 
+        private static int SideOf(SensorRelation r)
+        {
+            if (r == SensorRelation.Own || r == SensorRelation.Friendly)
+                return 0;
+            return r == SensorRelation.Enemy ? 1 : 2;
+        }
+
+        private static bool SameSide(SensorRelation a, SensorRelation b)
+        {
+            return SideOf(a) == SideOf(b);
+        }
+
         private static void EmitCpaEvent(CpaTrackState state, double now)
         {
+            if (state.BestFlightTime < CpaMinFlightTimeSeconds)
+                return;
+
             if (ActiveCpaEventsList.Count >= MaxCpaEvents)
                 ActiveCpaEventsList.RemoveAt(0);
 

@@ -39,6 +39,7 @@ namespace SESensorView
         public bool ShowAntennaRanges { get; set; } = false;
         public bool ShowTurretRanges { get; set; } = false;
         public bool ShowSensorZones { get; set; } = false;
+        public bool ShowGridNames { get; set; } = true; // Compact grid-name tags above grids without a telemetry box
 
         // Tracking filters & impact triggers (B1)
         public GridTrackFilter TrackFilter { get; set; } = GridTrackFilter.AllMovingGrids;

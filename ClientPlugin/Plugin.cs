@@ -147,6 +147,10 @@ namespace SESensorView
             {
                 Instance?.OpenConfigDialog();
             }
+            else if (input.IsNewKeyPressed(cfg.OpenReplayBrowserKey))
+            {
+                MyGuiSandbox.AddScreen(new ReplayBrowserScreen());
+            }
         }
 
         public void OpenConfigDialog()
@@ -158,6 +162,7 @@ namespace SESensorView
         {
             try
             {
+                ChatCommands.Unhook();
                 ClientMpSync.Unregister();
                 ShaderPass?.Dispose();
                 TimeControl.Reset();

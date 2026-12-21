@@ -67,6 +67,7 @@ namespace SESensorView.Rendering
             if (locks.Count == 0)
                 return;
 
+            Vector3D camPos = MySector.MainCamera.Position;
             float pulse = (float)(0.5 + 0.5 * Math.Sin(now * 5.0));
 
             for (int i = 0; i < locks.Count; i++)
@@ -78,82 +79,111 @@ namespace SESensorView.Rendering
                     continue;
 
                 Vector3D dir = delta / dist;
-                Vector3D right;
-                Vector3D up;
-                BuildOrthonormalBasis(dir, out right, out up);
+                Vector3D mid = (entry.SourcePos + entry.TargetPos) * 0.5;
+                double camDist = Math.Max(1.0, Vector3D.Distance(camPos, mid));
 
+                // Distance-scaled width: ~3-4 px on screen regardless of range (old 0.14-1.4 m world width
+                // was ~1 px at 500-800 m, and WeaponLaser's soft falloff made it effectively invisible)
+                float thick = MathHelper.Clamp((float)(camDist * 0.0045), 0.35f, 4.0f);
+
+                Color c;
                 if (entry.IsMutual)
                 {
-                    Color c = Color.Lerp(MutualLockColorA, MutualLockColorB, pulse * 0.45f);
-                    Vector4 v4 = new Vector4(c.R / 255f, c.G / 255f, c.B / 255f, 0.90f);
-
-                    float thickness = MathHelper.Clamp((float)(dist * 0.0016), 0.18f, 1.4f);
-                    MyTransparentGeometry.AddLineBillboard(
-                        LineMaterial,
-                        v4,
-                        entry.SourcePos,
-                        (Vector3)dir,
-                        (float)dist,
-                        thickness,
-                        blendType,
-                        -1,
-                        2.0f);
-
-                    // Dual opposing chevrons (<->) around midpoint
-                    double chevLen = MathHelper.Clamp(dist * 0.025, 3.0, 28.0);
-                    Vector3D mid = (entry.SourcePos + entry.TargetPos) * 0.5;
-                    DrawChevron(mid + dir * (chevLen * 0.7), dir, right, up, chevLen, c, depthRead);
-                    DrawChevron(mid - dir * (chevLen * 0.7), -dir, right, up, chevLen, c, depthRead);
+                    c = Color.Lerp(MutualLockColorA, MutualLockColorB, pulse * 0.45f);
+                    thick *= 1.35f;
                 }
                 else
                 {
-                    Color c = RelationHelper.GetColor(entry.SourceRelation);
-                    Vector4 v4 = new Vector4(c.R / 255f, c.G / 255f, c.B / 255f, 0.80f);
+                    c = RelationHelper.GetColor(entry.SourceRelation);
+                }
 
-                    // Dashed segmented line from A -> B
-                    int dashCount = (int)MathHelper.Clamp((float)(dist / 35.0), 6f, 28f);
-                    double step = dist / dashCount;
-                    double dashLen = step * 0.55;
-                    float thickness = MathHelper.Clamp((float)(dist * 0.0012), 0.14f, 1.0f);
+                Vector4 core = new Vector4(c.R / 255f, c.G / 255f, c.B / 255f, 0.95f);
+                Vector4 glow = new Vector4(c.R / 255f, c.G / 255f, c.B / 255f, 0.35f);
+                Vector4 hot = new Vector4(
+                    Math.Min(1f, c.R / 255f * 0.5f + 0.5f),
+                    Math.Min(1f, c.G / 255f * 0.5f + 0.5f),
+                    Math.Min(1f, c.B / 255f * 0.5f + 0.5f),
+                    0.95f);
 
-                    for (int d = 0; d < dashCount; d++)
-                    {
-                        Vector3D segStart = entry.SourcePos + dir * (d * step);
-                        MyTransparentGeometry.AddLineBillboard(
-                            LineMaterial,
-                            v4,
-                            segStart,
-                            (Vector3)dir,
-                            (float)dashLen,
-                            thickness,
-                            blendType,
-                            -1,
-                            1.8f);
-                    }
+                // Outer glow + bright core, continuous A -> B
+                DrawBeam(entry.SourcePos, dir, dist, thick * 2.2f, glow, blendType, 1.5f);
+                DrawBeam(entry.SourcePos, dir, dist, thick, core, blendType, 3.0f);
+                DrawBeam(entry.SourcePos, dir, dist, thick * 0.4f, hot, blendType, 3.0f);
 
-                    // Directional chevron arrowhead pointing toward B at 60% along the line
-                    double chevLen = MathHelper.Clamp(dist * 0.025, 3.0, 26.0);
-                    Vector3D arrowTip = entry.SourcePos + dir * (dist * 0.60);
-                    DrawChevron(arrowTip, dir, right, up, chevLen, c, depthRead);
+                // Large, distance-scaled arrowheads at 30% / 70% (clear of the midpoint LOCK card)
+                double arrowLen = Math.Min(MathHelper.Clamp(camDist * 0.035, 3.0, 160.0), dist * 0.18);
+                float arrowThick = thick * 1.25f;
+                Vector3D p30 = entry.SourcePos + dir * (dist * 0.30);
+                Vector3D p70 = entry.SourcePos + dir * (dist * 0.70);
+
+                if (entry.IsMutual)
+                {
+                    DrawArrowhead(p30, -dir, arrowLen, arrowThick, core, hot, camPos, blendType);
+                    DrawArrowhead(p70, dir, arrowLen, arrowThick, core, hot, camPos, blendType);
+                }
+                else
+                {
+                    DrawArrowhead(p30, dir, arrowLen, arrowThick, core, hot, camPos, blendType);
+                    DrawArrowhead(p70, dir, arrowLen, arrowThick, core, hot, camPos, blendType);
                 }
             }
         }
 
-        private static void DrawChevron(
+        private static void DrawBeam(Vector3D origin, Vector3D dir, double length, float thickness, Vector4 color, MyBillboard.BlendTypeEnum blendType, float intensity)
+        {
+            MyTransparentGeometry.AddLineBillboard(
+                LineMaterial,
+                color,
+                origin,
+                (Vector3)dir,
+                (float)length,
+                thickness,
+                blendType,
+                -1,
+                intensity);
+        }
+
+        /// <summary>Sharp '>' chevron: two thick billboard wings meeting at tip, facing the camera.</summary>
+        private static void DrawArrowhead(
             Vector3D tip,
             Vector3D dir,
-            Vector3D right,
-            Vector3D up,
             double size,
-            Color color,
-            bool depthRead)
+            float thickness,
+            Vector4 color,
+            Vector4 hot,
+            Vector3D camPos,
+            MyBillboard.BlendTypeEnum blendType)
         {
+            Vector3D toCam = camPos - tip;
+            Vector3D side = Vector3D.Cross(dir, toCam);
+            double sideLen = side.Length();
+            if (sideLen < 1e-6)
+            {
+                Vector3D r;
+                Vector3D u;
+                BuildOrthonormalBasis(dir, out r, out u);
+                side = r;
+            }
+            else
+            {
+                side /= sideLen;
+            }
+
             Vector3D back = tip - dir * size;
-            double wing = size * 0.45;
-            MyRenderProxy.DebugDrawLine3D(tip, back + right * wing, color, color, depthRead, false);
-            MyRenderProxy.DebugDrawLine3D(tip, back - right * wing, color, color, depthRead, false);
-            MyRenderProxy.DebugDrawLine3D(tip, back + up * wing, color, color, depthRead, false);
-            MyRenderProxy.DebugDrawLine3D(tip, back - up * wing, color, color, depthRead, false);
+            double wing = size * 0.6;
+            DrawWing(tip, back + side * wing, thickness, color, hot, blendType);
+            DrawWing(tip, back - side * wing, thickness, color, hot, blendType);
+        }
+
+        private static void DrawWing(Vector3D a, Vector3D b, float thickness, Vector4 color, Vector4 hot, MyBillboard.BlendTypeEnum blendType)
+        {
+            Vector3D d = b - a;
+            double len = d.Length();
+            if (len < 0.01)
+                return;
+            d /= len;
+            DrawBeam(a, d, len, thickness, color, blendType, 3.0f);
+            DrawBeam(a, d, len, thickness * 0.45f, hot, blendType, 3.0f);
         }
 
         private static void DrawTurretAimLines(bool depthRead)

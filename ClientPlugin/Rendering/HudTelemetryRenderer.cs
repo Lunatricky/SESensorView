@@ -91,7 +91,7 @@ namespace SESensorView.Rendering
             if (cfg.ShowDamageHeatmap)
                 DrawDamageHeatmapBanner();
 
-            if (!cfg.ShowTelemetry && !cfg.ShowTargetLocks && !cfg.ShowCpaMissDistance)
+            if (!cfg.ShowTelemetry && !cfg.ShowTargetLocks && !cfg.ShowCpaMissDistance && !cfg.ShowGridNames)
                 return;
 
             var cam = MySector.MainCamera;
@@ -99,6 +99,8 @@ namespace SESensorView.Rendering
             Vector3D camFwd = cam.ForwardVector;
             double maxDistSq = (double)cfg.MaxTelemetryDistanceMeters * cfg.MaxTelemetryDistanceMeters;
             double now = TrackManager.CurrentSimTime;
+
+            BoxedEntityIds.Clear();
 
             if (cfg.ShowTelemetry)
             {
@@ -147,6 +149,7 @@ namespace SESensorView.Rendering
                     for (int i = 0; i < maxLabels; i++)
                     {
                         DrawTelemetryBox(Candidates[i], now, scale);
+                        BoxedEntityIds.Add(Candidates[i].Track.EntityId);
                     }
                 }
 
@@ -154,6 +157,11 @@ namespace SESensorView.Rendering
                 {
                     DrawBallisticLabels(camPos, camFwd, maxDistSq, cfg);
                 }
+            }
+
+            if (cfg.ShowGridNames)
+            {
+                DrawGridNameLabels(camPos, camFwd, maxDistSq, cfg);
             }
 
             if (cfg.ShowTargetLocks)
@@ -667,9 +675,33 @@ namespace SESensorView.Rendering
 
                 Color accent = entry.IsMutual ? mutualAccent : RelationHelper.GetColor(entry.SourceRelation);
                 Vector2 screenNorm = new Vector2((float)((ndc.X + 1.0) * 0.5), (float)((1.0 - ndc.Y) * 0.5));
+                // Sit the card above the line so it never hides the beam or its arrowheads
+                screenNorm.Y -= 0.028f;
                 DrawCompactPill(screenNorm, text, accent, new Color(12, 14, 20, 200), scale);
             }
         }
+
+        private struct PillCandidate
+        {
+            public string Text;
+            public Vector2 Screen;
+            public Color Accent;
+            public Color Bg;
+            public double Distance;
+            public long EntityId;
+            public SensorRelation Relation;
+        }
+
+        private const int MaxCpaCards = 6;
+        private const int MaxGridNameLabels = 16;
+        private static readonly List<PillCandidate> CpaCards = new List<PillCandidate>(16);
+        private static readonly List<PillCandidate> GridNameCards = new List<PillCandidate>(64);
+        private static readonly List<Vector2> PlacedLabels = new List<Vector2>(32);
+        private static readonly HashSet<long> BoxedEntityIds = new HashSet<long>();
+        private static readonly HashSet<long> LockedGridIds = new HashSet<long>();
+
+        private static readonly Comparison<PillCandidate> CompareByDistance = (a, b) => a.Distance.CompareTo(b.Distance);
+        private static readonly Comparison<PillCandidate> CompareByScreenY = (a, b) => a.Screen.Y.CompareTo(b.Screen.Y);
 
         private static void DrawCpaLabels(Vector3D camPos, Vector3D camFwd, double maxDistSq, double now, Config cfg)
         {
@@ -682,39 +714,158 @@ namespace SESensorView.Rendering
                 return;
 
             float scale = Math.Max(0.46f, cfg.TelemetryTextScale * 0.90f);
+            CpaCards.Clear();
 
-            for (int i = 0; i < events.Count; i++)
+            // Newest first; keep only the 6 most recent visible cards
+            for (int i = events.Count - 1; i >= 0 && CpaCards.Count < MaxCpaCards; i--)
             {
                 CpaEvent ev = events[i];
                 Vector3D worldPos = ev.MissilePosAtCpa;
-                Vector3D toPt = worldPos - camPos;
-                double distSq = toPt.LengthSquared();
+                double distSq = (worldPos - camPos).LengthSquared();
                 if (distSq > maxDistSq || distSq < 2.0)
                     continue;
 
-                if (Vector3D.Dot(toPt, camFwd) <= 0.0)
-                    continue;
-
-                Vector3D ndc = cam.WorldToScreen(ref worldPos);
-                if (ndc.Z < 0.0 || ndc.Z > 1.0)
-                    continue;
-
-                if (ndc.X < -0.96 || ndc.X > 0.96 || ndc.Y < -0.96 || ndc.Y > 0.96)
+                Vector2 screenNorm;
+                if (!TryProject(cam, camPos, camFwd, worldPos, out screenNorm))
                     continue;
 
                 float age = (float)(now - ev.EventSimTimeSeconds);
                 float fade = MathHelper.Clamp(1.0f - (age / TacticalOverlayManager.CpaLifetimeSeconds), 0.25f, 1.0f);
 
                 string text = string.Format(
-                    "CPA: {0:0.0}m @ T+{1:0.1}s ({2})",
+                    "CPA: {0:0.0}m vs {1} @ T+{2:0.0}s ({3})",
                     ev.MissDistanceMeters,
+                    Truncate(string.IsNullOrEmpty(ev.TargetName) ? "Grid" : ev.TargetName, 16),
                     ev.FlightTimeAtCpaSeconds,
                     Truncate(ev.MissileName, 14));
 
-                Color accent = new Color((byte)255, (byte)205, (byte)70, (byte)(fade * 255f));
-                Color bg = new Color((byte)14, (byte)14, (byte)18, (byte)(fade * 205f));
-                Vector2 screenNorm = new Vector2((float)((ndc.X + 1.0) * 0.5), (float)((1.0 - ndc.Y) * 0.5));
-                DrawCompactPill(screenNorm, text, accent, bg, scale);
+                CpaCards.Add(new PillCandidate
+                {
+                    Text = text,
+                    Screen = screenNorm,
+                    Accent = new Color((byte)255, (byte)205, (byte)70, (byte)(fade * 255f)),
+                    Bg = new Color((byte)14, (byte)14, (byte)18, (byte)(fade * 205f)),
+                    Distance = Math.Sqrt(distSq)
+                });
+            }
+
+            if (CpaCards.Count == 0)
+                return;
+
+            // Screen-space vertical de-overlap: top to bottom, nudge lower cards down
+            CpaCards.Sort(CompareByScreenY);
+            PlacedLabels.Clear();
+            for (int i = 0; i < CpaCards.Count; i++)
+            {
+                PillCandidate card = CpaCards[i];
+                card.Screen = Deoverlap(card.Screen, 0.18f, 0.032f);
+                PlacedLabels.Add(card.Screen);
+                DrawCompactPill(card.Screen, card.Text, card.Accent, card.Bg, scale);
+            }
+        }
+
+        /// <summary>Nudges a label down until it is clear of every label in PlacedLabels.</summary>
+        private static Vector2 Deoverlap(Vector2 pos, float dx, float dy)
+        {
+            for (int pass = 0; pass < 24; pass++)
+            {
+                bool moved = false;
+                for (int j = 0; j < PlacedLabels.Count; j++)
+                {
+                    Vector2 o = PlacedLabels[j];
+                    if (Math.Abs(o.X - pos.X) < dx && Math.Abs(o.Y - pos.Y) < dy)
+                    {
+                        pos.Y = o.Y + dy;
+                        moved = true;
+                    }
+                }
+                if (!moved)
+                    break;
+            }
+            return pos;
+        }
+
+        private static void DrawGridNameLabels(Vector3D camPos, Vector3D camFwd, double maxDistSq, Config cfg)
+        {
+            var cam = MySector.MainCamera;
+            if (cam == null)
+                return;
+
+            LockedGridIds.Clear();
+            if (cfg.ShowTargetLocks)
+            {
+                var locks = TacticalOverlayManager.ActiveLocks;
+                for (int i = 0; i < locks.Count; i++)
+                {
+                    LockedGridIds.Add(locks[i].SourceGridId);
+                    LockedGridIds.Add(locks[i].TargetGridId);
+                }
+            }
+
+            GridNameCards.Clear();
+            Vector3D camUp = cam.UpVector;
+            var entities = MyEntities.GetEntities();
+            if (entities == null)
+                return;
+
+            foreach (MyEntity entity in entities)
+            {
+                var grid = entity as MyCubeGrid;
+                if (grid == null || grid.Closed || grid.MarkedForClose || grid.IsPreview || grid.Physics == null || grid.PositionComp == null)
+                    continue;
+
+                long id = grid.EntityId;
+                if (BoxedEntityIds.Contains(id))
+                    continue;
+
+                bool locked = LockedGridIds.Contains(id);
+                if (!locked && grid.BlocksCount < 5)
+                    continue;
+
+                BoundingBoxD aabb = grid.PositionComp.WorldAABB;
+                Vector3D center = aabb.Center;
+                double distSq = (center - camPos).LengthSquared();
+                if (!locked && distSq > maxDistSq)
+                    continue;
+                if (distSq < 4.0)
+                    continue;
+
+                // Anchor just above the top of the grid's bounds (camera-up), plus a small margin
+                double halfHeight = Math.Abs(aabb.HalfExtents.Dot(new Vector3D(Math.Abs(camUp.X), Math.Abs(camUp.Y), Math.Abs(camUp.Z))));
+                double dist = Math.Sqrt(distSq);
+                Vector3D anchor = center + camUp * (halfHeight + Math.Max(1.0, dist * 0.01));
+
+                Vector2 screenNorm;
+                if (!TryProject(cam, camPos, camFwd, anchor, out screenNorm))
+                    continue;
+
+                GridNameCards.Add(new PillCandidate
+                {
+                    Text = string.Format("{0} [{1}]", Truncate(string.IsNullOrEmpty(grid.DisplayName) ? "Grid" : grid.DisplayName, 22), FormatDist(dist)),
+                    Screen = screenNorm,
+                    Distance = locked ? dist - 1e9 : dist, // locked grids sort first
+                    EntityId = id,
+                    Relation = RelationHelper.ClassifyGrid(grid)
+                });
+            }
+
+            if (GridNameCards.Count == 0)
+                return;
+
+            GridNameCards.Sort(CompareByDistance);
+            int count = Math.Min(GridNameCards.Count, MaxGridNameLabels);
+            float scale = Math.Max(0.44f, cfg.TelemetryTextScale * 0.82f);
+            PlacedLabels.Clear();
+
+            for (int i = 0; i < count; i++)
+            {
+                PillCandidate card = GridNameCards[i];
+                Vector2 pos = card.Screen;
+                // Label sits above the anchor point; de-overlap by pushing upward-stacked names down
+                pos = Deoverlap(pos, 0.12f, 0.026f);
+                PlacedLabels.Add(pos);
+                Color accent = RelationHelper.GetColor(card.Relation);
+                DrawCompactPill(new Vector2(pos.X, pos.Y - 0.012f), card.Text, accent, new Color(10, 12, 16, 170), scale);
             }
         }
 

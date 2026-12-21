@@ -38,6 +38,7 @@ namespace SESensorView.Patches
 
             try
             {
+                ChatCommands.EnsureHooked();
                 ClientMpSync.UpdateTick();
                 TrackManager.UpdateSimulationTick();
                 DamageHeatmapManager.UpdateSimulationTick();
@@ -56,6 +57,7 @@ namespace SESensorView.Patches
         [HarmonyPatch(nameof(MySession.Unload))]
         private static void UnloadPostfix()
         {
+            ChatCommands.Unhook();
             ClientMpSync.Unregister();
             TimeControl.Reset();
             TrackManager.ResetSession();

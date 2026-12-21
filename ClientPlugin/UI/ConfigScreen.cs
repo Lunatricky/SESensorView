@@ -45,6 +45,7 @@ namespace SESensorView.UI
             AddCheckboxRow("3D Flight Trails", leftLabelX, leftCheckX, yL, cfg.ShowTrails, v => cfg.ShowTrails = v); yL += step;
             AddCheckboxRow("Script Phase-Colored Trails", leftLabelX, leftCheckX, yL, cfg.ShowPhaseColors, v => cfg.ShowPhaseColors = v); yL += step;
             AddCheckboxRow("2D HUD Telemetry Boxes", leftLabelX, leftCheckX, yL, cfg.ShowTelemetry, v => cfg.ShowTelemetry = v); yL += step;
+            AddCheckboxRow("Grid Name Labels", leftLabelX, leftCheckX, yL, cfg.ShowGridNames, v => cfg.ShowGridNames = v); yL += step;
             AddCheckboxRow("Impact / Destruction Markers", leftLabelX, leftCheckX, yL, cfg.ShowImpactMarkers, v => cfg.ShowImpactMarkers = v); yL += step;
             AddCheckboxRow("Post-Hit Damage Heatmap (Ctrl+Alt+H)", leftLabelX, leftCheckX, yL, cfg.ShowDamageHeatmap, v => cfg.ShowDamageHeatmap = v); yL += step;
             AddCheckboxRow("Velocity Vector Lines", leftLabelX, leftCheckX, yL, cfg.ShowVelocityVectors, v => cfg.ShowVelocityVectors = v); yL += step;
@@ -82,7 +83,7 @@ namespace SESensorView.UI
 
             Controls.Add(new MyGuiControlLabel(
                 position: new Vector2(0f, y),
-                text: "Hotkeys (Ctrl+Alt+): V Toggle | X X-Ray | H Heatmap | R Rec | L Replays | C Clear | -/+ Spd | P Pause | . Step",
+                text: "Hotkeys (Ctrl+Alt+): V Toggle | X X-Ray | H Heatmap | R Rec | L Replays | C Clear | -/+ Spd | P Pause | . Step | Chat: /svhelp",
                 textScale: 0.56f,
                 font: MyFontEnum.Blue,
                 originAlign: MyGuiDrawAlignEnum.HORISONTAL_CENTER_AND_VERTICAL_CENTER));
