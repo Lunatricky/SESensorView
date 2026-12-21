@@ -14,6 +14,10 @@ namespace SESensorView.Rendering
         private static readonly Color CpaMarkerColor = new Color(255, 200, 65, 255);    // Warm amber
 
         private const int ConeSegments = 8;
+        private static readonly float[] ConeRingFractions = { 1.0f / 3.0f, 2.0f / 3.0f, 1.0f };
+        private static readonly byte[] ConeRingAlphas = { 75, 125, 195 };
+        private static readonly double MaxConeTan = Math.Tan(MathHelper.ToRadians(60.0f));
+        private static readonly Vector3D[,] ConeRingPts = new Vector3D[3, ConeSegments];
         private static readonly float[] ConeCos = new float[ConeSegments];
         private static readonly float[] ConeSin = new float[ConeSegments];
 
@@ -266,32 +270,54 @@ namespace SESensorView.Rendering
             {
                 SeekerConeEntry cone = cones[i];
                 Color baseCol = RelationHelper.GetColor(cone.Relation);
-                Color rayCol = new Color(baseCol.R, baseCol.G, baseCol.B, (byte)115);
-                Color ringCol = new Color(baseCol.R, baseCol.G, baseCol.B, (byte)155);
+                Color ribCol0 = new Color(baseCol.R, baseCol.G, baseCol.B, (byte)65);
+                Color ribCol1 = new Color(baseCol.R, baseCol.G, baseCol.B, (byte)105);
+                Color ribCol2 = new Color(baseCol.R, baseCol.G, baseCol.B, (byte)155);
+                Color ribCol3 = new Color(baseCol.R, baseCol.G, baseCol.B, (byte)195);
 
-                Vector3D right;
-                Vector3D up;
-                BuildOrthonormalBasis(cone.Forward, out right, out up);
-
-                Vector3D ringCenter = cone.Origin + cone.Forward * cone.Length;
-                double radius = cone.Length * Math.Tan(cone.HalfAngleRad);
-
-                Vector3D firstPt = ringCenter + (right * ConeCos[0] + up * ConeSin[0]) * radius;
-                Vector3D prevPt = firstPt;
-
-                // Draw longitudinal ray 0
-                MyRenderProxy.DebugDrawLine3D(cone.Origin, firstPt, rayCol, ringCol, depthRead, false);
-
-                for (int s = 1; s < ConeSegments; s++)
+                // Compute 3 parabolic cross-section rings (33%, 66%, 100%)
+                for (int r = 0; r < 3; r++)
                 {
-                    Vector3D pt = ringCenter + (right * ConeCos[s] + up * ConeSin[s]) * radius;
-                    MyRenderProxy.DebugDrawLine3D(cone.Origin, pt, rayCol, ringCol, depthRead, false);
-                    MyRenderProxy.DebugDrawLine3D(prevPt, pt, ringCol, ringCol, depthRead, false);
-                    prevPt = pt;
+                    float f = ConeRingFractions[r];
+                    double z = cone.Length * f;
+                    double t = cone.TimeHorizon * f;
+                    double halfT2 = 0.5 * t * t;
+                    double maxR = z * MaxConeTan;
+
+                    double rRight = Math.Min(cone.AccelRight * halfT2, maxR);
+                    double rLeft = Math.Min(cone.AccelLeft * halfT2, maxR);
+                    double rUp = Math.Min(cone.AccelUp * halfT2, maxR);
+                    double rDown = Math.Min(cone.AccelDown * halfT2, maxR);
+
+                    Vector3D ringCenter = cone.Origin + cone.Forward * z;
+                    for (int s = 0; s < ConeSegments; s++)
+                    {
+                        double c = ConeCos[s];
+                        double sn = ConeSin[s];
+                        double rx = c >= 0.0 ? rRight : rLeft;
+                        double ry = sn >= 0.0 ? rUp : rDown;
+                        ConeRingPts[r, s] = ringCenter + cone.Right * (c * rx) + cone.Up * (sn * ry);
+                    }
                 }
 
-                // Close ring
-                MyRenderProxy.DebugDrawLine3D(prevPt, firstPt, ringCol, ringCol, depthRead, false);
+                // Draw 8 curved longitudinal ribs (apex -> 33% -> 66% -> 100%)
+                for (int s = 0; s < ConeSegments; s++)
+                {
+                    MyRenderProxy.DebugDrawLine3D(cone.Origin, ConeRingPts[0, s], ribCol0, ribCol1, depthRead, false);
+                    MyRenderProxy.DebugDrawLine3D(ConeRingPts[0, s], ConeRingPts[1, s], ribCol1, ribCol2, depthRead, false);
+                    MyRenderProxy.DebugDrawLine3D(ConeRingPts[1, s], ConeRingPts[2, s], ribCol2, ribCol3, depthRead, false);
+                }
+
+                // Draw 3 elliptical cross-section rings (softer inner, brightest outer)
+                for (int r = 0; r < 3; r++)
+                {
+                    Color ringCol = new Color(baseCol.R, baseCol.G, baseCol.B, ConeRingAlphas[r]);
+                    for (int s = 0; s < ConeSegments; s++)
+                    {
+                        int next = (s + 1) % ConeSegments;
+                        MyRenderProxy.DebugDrawLine3D(ConeRingPts[r, s], ConeRingPts[r, next], ringCol, ringCol, depthRead, false);
+                    }
+                }
             }
         }
 

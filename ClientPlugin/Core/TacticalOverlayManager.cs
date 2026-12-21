@@ -55,8 +55,14 @@ namespace SESensorView.Core
     {
         public Vector3D Origin;
         public Vector3D Forward;
-        public float HalfAngleRad;
+        public Vector3D Right;
+        public Vector3D Up;
         public float Length;
+        public float TimeHorizon;
+        public float AccelRight;
+        public float AccelLeft;
+        public float AccelUp;
+        public float AccelDown;
         public SensorRelation Relation;
     }
 
@@ -155,11 +161,49 @@ namespace SESensorView.Core
         public const float CpaLifetimeSeconds = 10.0f;
         private const float CpaMinFlightTimeSeconds = 0.5f;
 
-        private static readonly float SeekerHalfAngleRad = MathHelper.ToRadians(15.0f);
+        private const float GridConeMinSpeedMps = 5.0f;
+        private const float GridConeHorizonSeconds = 2.5f;
+        private const float GridConeMinLengthMeters = 30.0f;
+        private const float GridConeMaxLengthMeters = 300.0f;
+        private const float ProjectileConeMinSpeedMps = 5.0f;
+        private const float ProjectileConeHorizonSeconds = 1.5f;
+        private const float ProjectileConeMinLengthMeters = 30.0f;
+        private const float ProjectileConeMaxLengthMeters = 220.0f;
+        private const float ProjectileMinLatAccelMps2 = 1.0f;
+        private const float GridMinLatAccelMps2 = 0.25f;
+        private const int MaxActiveCones = 12;
+        private const double KinematicsCacheTtlSeconds = 1.0;
+
+        private struct GridKinematicsCacheEntry
+        {
+            public double LastUpdatedSimTime;
+            public float Mass;
+            public float ThrustRight;
+            public float ThrustLeft;
+            public float ThrustUp;
+            public float ThrustDown;
+            public float ThrustForward;
+            public float ThrustBackward;
+            public float MaxAxisThrust;
+            public float AngularRateRadPerSec;
+            public bool Valid;
+        }
+
+        private struct ConeCandidate
+        {
+            public SeekerConeEntry Entry;
+            public double DistSq;
+        }
 
         private static readonly List<TargetLockEntry> ActiveLocksList = new List<TargetLockEntry>(32);
         private static readonly List<TurretAimEntry> ActiveTurretAimsList = new List<TurretAimEntry>(64);
-        private static readonly List<SeekerConeEntry> ActiveSeekerConesList = new List<SeekerConeEntry>(32);
+        private static readonly List<SeekerConeEntry> ActiveSeekerConesList = new List<SeekerConeEntry>(MaxActiveCones);
+        private static readonly Dictionary<long, GridKinematicsCacheEntry> GridKinematicsCache = new Dictionary<long, GridKinematicsCacheEntry>(64);
+        private static readonly List<long> KinematicsKeysToRemove = new List<long>(32);
+        private static readonly Dictionary<long, MyCubeGrid> PhysicalGroupRepScratch = new Dictionary<long, MyCubeGrid>(64);
+        private static readonly HashSet<long> VisitedConeGroupReps = new HashSet<long>();
+        private static readonly List<ConeCandidate> ConeCandidatesScratch = new List<ConeCandidate>(32);
+        private static double _lastKinematicsPruneTime;
         private static readonly List<CpaEvent> ActiveCpaEventsList = new List<CpaEvent>(MaxCpaEvents);
 
         private static readonly Dictionary<DirectedPairKey, DirectedLockInfo> DirectedLocks = new Dictionary<DirectedPairKey, DirectedLockInfo>(64);
@@ -191,6 +235,12 @@ namespace SESensorView.Core
             CpaKeysToRemove.Clear();
             AliveMissileIds.Clear();
             GridTargetsScratch.Clear();
+            GridKinematicsCache.Clear();
+            KinematicsKeysToRemove.Clear();
+            PhysicalGroupRepScratch.Clear();
+            VisitedConeGroupReps.Clear();
+            ConeCandidatesScratch.Clear();
+            _lastKinematicsPruneTime = 0.0;
             _tickCounter = 0;
         }
 
@@ -212,7 +262,7 @@ namespace SESensorView.Core
             double now = TrackManager.CurrentSimTime;
             _tickCounter++;
 
-            bool needBlockScan = cfg.ShowTargetLocks || cfg.ShowTurretAimLines || cfg.ShowSeekerCones || cfg.ShowCpaMissDistance;
+            bool needBlockScan = cfg.ShowTargetLocks || cfg.ShowTurretAimLines || cfg.ShowCpaMissDistance;
             if (needBlockScan && (_tickCounter % BlockScanIntervalTicks == 1))
             {
                 ScanGridsAndBlocks(cfg);
@@ -229,7 +279,7 @@ namespace SESensorView.Core
                 ActiveTurretAimsList.Clear();
 
             if (cfg.ShowSeekerCones)
-                UpdateSeekerCones();
+                UpdateSeekerCones(cfg, now);
             else if (ActiveSeekerConesList.Count > 0)
                 ActiveSeekerConesList.Clear();
 
@@ -612,42 +662,370 @@ namespace SESensorView.Core
             return Vector3D.DistanceSquared(interceptPos, targetPos) > 1.0;
         }
 
-        private static void UpdateSeekerCones()
+        private static void UpdateSeekerCones(Config cfg, double now)
         {
             ActiveSeekerConesList.Clear();
+            ConeCandidatesScratch.Clear();
+            PhysicalGroupRepScratch.Clear();
+            VisitedConeGroupReps.Clear();
 
+            Vector3D camPos = MySector.MainCamera != null ? MySector.MainCamera.Position : Vector3D.Zero;
+            bool hasCamera = MySector.MainCamera != null;
+            double maxRange = Math.Max(cfg.MaxTelemetryDistanceMeters, 1500.0);
+            double maxRangeSq = maxRange * maxRange;
+
+            // 1. Moving non-static grids (main grid of each physical group only)
+            var entities = MyEntities.GetEntities();
+            if (entities != null)
+            {
+                foreach (MyEntity entity in entities)
+                {
+                    var grid = entity as MyCubeGrid;
+                    if (grid == null || grid.Closed || grid.MarkedForClose || grid.IsPreview || grid.IsStatic || grid.PositionComp == null)
+                        continue;
+
+                    MyCubeGrid rep = GetPhysicalGroupRepresentative(grid);
+                    if (rep == null || rep.Closed || rep.MarkedForClose || rep.IsStatic || rep.PositionComp == null || rep.Physics == null)
+                        continue;
+
+                    if (!VisitedConeGroupReps.Add(rep.EntityId))
+                        continue;
+
+                    Vector3D vel = rep.Physics.LinearVelocity;
+                    double speed = vel.Length();
+                    if (speed < GridConeMinSpeedMps)
+                        continue;
+
+                    Vector3D origin = rep.PositionComp.WorldAABB.Center;
+                    double distSq = hasCamera ? Vector3D.DistanceSquared(camPos, origin) : 0.0;
+                    if (hasCamera && distSq > maxRangeSq)
+                        continue;
+
+                    GridKinematicsCacheEntry kin = GetOrComputeGridKinematics(rep, now);
+                    if (!kin.Valid)
+                        continue;
+
+                    float length = MathHelper.Clamp((float)(speed * GridConeHorizonSeconds), GridConeMinLengthMeters, GridConeMaxLengthMeters);
+                    float tEff = length / (float)speed;
+
+                    Vector3D forward = vel / speed;
+                    Vector3D right;
+                    Vector3D up;
+                    BuildGridVelocityBasis(forward, rep.WorldMatrix, out right, out up);
+
+                    double aTurnMain = 0.0;
+                    if (kin.AngularRateRadPerSec > 0.001f && kin.MaxAxisThrust > 0f)
+                    {
+                        double theta = Math.Min(kin.AngularRateRadPerSec * tEff * 0.5, Math.PI / 3.0);
+                        aTurnMain = (kin.MaxAxisThrust / kin.Mass) * Math.Sin(theta);
+                    }
+
+                    MatrixD wm = rep.WorldMatrix;
+                    float aRight = (float)Math.Max(ProjectDirectThrust(wm, kin, right) / kin.Mass, aTurnMain);
+                    float aLeft = (float)Math.Max(ProjectDirectThrust(wm, kin, -right) / kin.Mass, aTurnMain);
+                    float aUp = (float)Math.Max(ProjectDirectThrust(wm, kin, up) / kin.Mass, aTurnMain);
+                    float aDown = (float)Math.Max(ProjectDirectThrust(wm, kin, -up) / kin.Mass, aTurnMain);
+
+                    if (Math.Max(Math.Max(aRight, aLeft), Math.Max(aUp, aDown)) < GridMinLatAccelMps2)
+                        continue;
+
+                    ConeCandidatesScratch.Add(new ConeCandidate
+                    {
+                        DistSq = distSq,
+                        Entry = new SeekerConeEntry
+                        {
+                            Origin = origin,
+                            Forward = forward,
+                            Right = right,
+                            Up = up,
+                            Length = length,
+                            TimeHorizon = tEff,
+                            AccelRight = aRight,
+                            AccelLeft = aLeft,
+                            AccelUp = aUp,
+                            AccelDown = aDown,
+                            Relation = RelationHelper.ClassifyGrid(rep)
+                        }
+                    });
+                }
+            }
+
+            // 2. Maneuvering projectiles / homing rockets (definition turn rate + observed lateral accel)
             foreach (TrackedObject track in TrackManager.ActiveTracks)
             {
-                if (!track.IsAlive)
+                if (!track.IsAlive || !track.IsVanillaMissile || IsNonSeekerOrdnance(track.Name))
                     continue;
 
-                bool isVanilla = track.IsVanillaMissile && !IsNonSeekerOrdnance(track.Name);
-                bool isCustom = !track.IsVanillaMissile && CustomMissileGridIds.Contains(track.EntityId);
-                if (!isVanilla && !isCustom)
+                if (track.Speed < ProjectileConeMinSpeedMps)
                     continue;
 
-                Vector3D forward;
-                if (track.Speed > 1.0f)
+                double distSq = hasCamera ? Vector3D.DistanceSquared(camPos, track.LastPosition) : 0.0;
+                if (hasCamera && distSq > maxRangeSq)
+                    continue;
+
+                float aLat = track.ObservedLateralAccel;
+
+                MyEntity ent;
+                if (MyEntities.TryGetEntityById(track.EntityId, out ent) && ent != null)
                 {
-                    forward = track.LastVelocity / track.Speed;
-                }
-                else
-                {
-                    MyEntity ent;
-                    if (!MyEntities.TryGetEntityById(track.EntityId, out ent) || ent == null)
-                        continue;
-                    forward = ent.WorldMatrix.Forward;
+                    var missile = ent as MyMissile;
+                    var ammoDef = missile != null ? missile.AmmoDefinition as MyMissileAmmoDefinition : null;
+                    if (ammoDef != null && ammoDef.CanSeek && ammoDef.MaxTurnRateDegreesPerSecond > 0.1f)
+                    {
+                        float omegaRad = MathHelper.ToRadians(ammoDef.MaxTurnRateDegreesPerSecond);
+                        float aLatDef = track.Speed * omegaRad;
+                        if (aLatDef > aLat)
+                            aLat = aLatDef;
+                    }
                 }
 
-                ActiveSeekerConesList.Add(new SeekerConeEntry
+                // Skip unguided dumb rockets / ballistic projectiles flying straight
+                if (aLat <= ProjectileMinLatAccelMps2)
+                    continue;
+
+                float length = MathHelper.Clamp(track.Speed * ProjectileConeHorizonSeconds, ProjectileConeMinLengthMeters, ProjectileConeMaxLengthMeters);
+                float tEff = length / track.Speed;
+                Vector3D forward = track.LastVelocity / track.Speed;
+                Vector3D right;
+                Vector3D up;
+                BuildOrthonormalBasis(forward, out right, out up);
+
+                ConeCandidatesScratch.Add(new ConeCandidate
                 {
-                    Origin = track.LastPosition,
-                    Forward = forward,
-                    HalfAngleRad = SeekerHalfAngleRad,
-                    Length = isVanilla ? 140.0f : 220.0f,
-                    Relation = track.Relation
+                    DistSq = distSq,
+                    Entry = new SeekerConeEntry
+                    {
+                        Origin = track.LastPosition,
+                        Forward = forward,
+                        Right = right,
+                        Up = up,
+                        Length = length,
+                        TimeHorizon = tEff,
+                        AccelRight = aLat,
+                        AccelLeft = aLat,
+                        AccelUp = aLat,
+                        AccelDown = aLat,
+                        Relation = track.Relation
+                    }
                 });
             }
+
+            // 3. Cap simultaneous cones to the closest MaxActiveCones for FPS hygiene
+            int count = ConeCandidatesScratch.Count;
+            if (count > MaxActiveCones)
+            {
+                ConeCandidatesScratch.Sort((a, b) => a.DistSq.CompareTo(b.DistSq));
+                count = MaxActiveCones;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                ActiveSeekerConesList.Add(ConeCandidatesScratch[i].Entry);
+            }
+
+            // 4. Periodically prune stale cached kinematics entries
+            if (now - _lastKinematicsPruneTime >= 5.0 && GridKinematicsCache.Count > 0)
+            {
+                _lastKinematicsPruneTime = now;
+                KinematicsKeysToRemove.Clear();
+                foreach (var kv in GridKinematicsCache)
+                {
+                    if (now - kv.Value.LastUpdatedSimTime > 5.0)
+                        KinematicsKeysToRemove.Add(kv.Key);
+                }
+                for (int i = 0; i < KinematicsKeysToRemove.Count; i++)
+                {
+                    GridKinematicsCache.Remove(KinematicsKeysToRemove[i]);
+                }
+            }
+        }
+
+        private static GridKinematicsCacheEntry GetOrComputeGridKinematics(MyCubeGrid grid, double now)
+        {
+            GridKinematicsCacheEntry cached;
+            if (GridKinematicsCache.TryGetValue(grid.EntityId, out cached) &&
+                (now - cached.LastUpdatedSimTime) < KinematicsCacheTtlSeconds)
+            {
+                return cached;
+            }
+
+            float mass = (grid.Physics != null && grid.Physics.Mass > 1.0f) ? grid.Physics.Mass : grid.Mass;
+            var entry = new GridKinematicsCacheEntry
+            {
+                LastUpdatedSimTime = now,
+                Mass = mass,
+                Valid = false
+            };
+
+            if (mass > 1.0f)
+            {
+                float tRight = 0f, tLeft = 0f, tUp = 0f, tDown = 0f, tForward = 0f, tBackward = 0f;
+                float totalGyroTorque = 0f;
+
+                foreach (MyCubeBlock block in grid.GetFatBlocks())
+                {
+                    if (block == null || block.Closed || block.MarkedForClose)
+                        continue;
+
+                    var thrust = block as MyThrust;
+                    if (thrust != null)
+                    {
+                        if (!thrust.IsWorking)
+                            continue;
+
+                        var iThrust = thrust as Sandbox.ModAPI.IMyThrust;
+                        float eff = iThrust != null ? iThrust.MaxEffectiveThrust : thrust.ThrustForceLength;
+                        if (eff <= 0f)
+                            continue;
+
+                        // Orientation.Forward is exhaust direction; flipped direction is force applied to grid
+                        Base6Directions.Direction pushDir = Base6Directions.GetFlippedDirection(thrust.Orientation.Forward);
+                        switch (pushDir)
+                        {
+                            case Base6Directions.Direction.Right: tRight += eff; break;
+                            case Base6Directions.Direction.Left: tLeft += eff; break;
+                            case Base6Directions.Direction.Up: tUp += eff; break;
+                            case Base6Directions.Direction.Down: tDown += eff; break;
+                            case Base6Directions.Direction.Forward: tForward += eff; break;
+                            case Base6Directions.Direction.Backward: tBackward += eff; break;
+                        }
+                        continue;
+                    }
+
+                    var gyro = block as MyGyro;
+                    if (gyro != null && gyro.IsWorking)
+                    {
+                        float power = MathHelper.Clamp(gyro.GyroPower, 0f, 1f);
+                        totalGyroTorque += gyro.MaxGyroForce * power;
+                    }
+                }
+
+                float maxAxis = Math.Max(
+                    Math.Max(Math.Max(tRight, tLeft), Math.Max(tUp, tDown)),
+                    Math.Max(tForward, tBackward));
+
+                if (maxAxis > 0f)
+                {
+                    float omega = 0f;
+                    if (totalGyroTorque > 0f)
+                    {
+                        double radius = Math.Max(grid.PositionComp != null ? grid.PositionComp.LocalVolume.Radius : 2.0, 1.5);
+                        double inertia = Math.Max(0.35 * mass * radius * radius, 100.0);
+                        double alpha = totalGyroTorque / inertia;
+                        float maxOmega = grid.GridSizeEnum == MyCubeSize.Small ? 3.0f : 1.5f;
+                        omega = MathHelper.Clamp((float)Math.Min(alpha, Math.Sqrt(alpha * 1.2)), 0.0f, maxOmega);
+                    }
+
+                    entry.ThrustRight = tRight;
+                    entry.ThrustLeft = tLeft;
+                    entry.ThrustUp = tUp;
+                    entry.ThrustDown = tDown;
+                    entry.ThrustForward = tForward;
+                    entry.ThrustBackward = tBackward;
+                    entry.MaxAxisThrust = maxAxis;
+                    entry.AngularRateRadPerSec = omega;
+                    entry.Valid = true;
+                }
+            }
+
+            GridKinematicsCache[grid.EntityId] = entry;
+            return entry;
+        }
+
+        private static double ProjectDirectThrust(MatrixD wm, GridKinematicsCacheEntry kin, Vector3D unitDir)
+        {
+            Vector3D gRight = wm.Right;
+            Vector3D gUp = wm.Up;
+            Vector3D gForward = wm.Forward;
+
+            return
+                Math.Max(0.0, Vector3D.Dot(gRight, unitDir)) * kin.ThrustRight +
+                Math.Max(0.0, Vector3D.Dot(-gRight, unitDir)) * kin.ThrustLeft +
+                Math.Max(0.0, Vector3D.Dot(gUp, unitDir)) * kin.ThrustUp +
+                Math.Max(0.0, Vector3D.Dot(-gUp, unitDir)) * kin.ThrustDown +
+                Math.Max(0.0, Vector3D.Dot(gForward, unitDir)) * kin.ThrustForward +
+                Math.Max(0.0, Vector3D.Dot(-gForward, unitDir)) * kin.ThrustBackward;
+        }
+
+        private static void BuildGridVelocityBasis(Vector3D forward, MatrixD gridWorldMatrix, out Vector3D right, out Vector3D up)
+        {
+            Vector3D refUp = Math.Abs(Vector3D.Dot(forward, gridWorldMatrix.Up)) > 0.92
+                ? gridWorldMatrix.Right
+                : gridWorldMatrix.Up;
+            right = Vector3D.Cross(forward, refUp);
+            if (right.LengthSquared() < 1e-8)
+            {
+                BuildOrthonormalBasis(forward, out right, out up);
+                return;
+            }
+            right.Normalize();
+            up = Vector3D.Cross(right, forward);
+            up.Normalize();
+        }
+
+        private static void BuildOrthonormalBasis(Vector3D forward, out Vector3D right, out Vector3D up)
+        {
+            Vector3D refUp = Math.Abs(Vector3D.Dot(forward, Vector3D.Up)) > 0.92
+                ? Vector3D.Right
+                : Vector3D.Up;
+            right = Vector3D.Cross(forward, refUp);
+            if (right.LengthSquared() < 1e-8)
+                right = Vector3D.Right;
+            else
+                right.Normalize();
+            up = Vector3D.Cross(right, forward);
+            up.Normalize();
+        }
+
+        private static MyCubeGrid GetPhysicalGroupRepresentative(MyCubeGrid grid)
+        {
+            if (grid == null)
+                return null;
+
+            MyCubeGrid rep;
+            if (PhysicalGroupRepScratch.TryGetValue(grid.EntityId, out rep))
+                return rep;
+
+            rep = grid;
+            try
+            {
+                var group = MyCubeGridGroups.Static != null ? MyCubeGridGroups.Static.Physical.GetGroup(grid) : null;
+                if (group != null)
+                {
+                    foreach (var node in group.Nodes)
+                    {
+                        MyCubeGrid g = node.NodeData;
+                        if (g == null || g.Closed || g.MarkedForClose)
+                            continue;
+                        if (IsBetterGroupRep(g, rep))
+                            rep = g;
+                    }
+
+                    foreach (var node in group.Nodes)
+                    {
+                        if (node.NodeData != null)
+                            PhysicalGroupRepScratch[node.NodeData.EntityId] = rep;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                rep = grid;
+            }
+
+            PhysicalGroupRepScratch[grid.EntityId] = rep;
+            return rep;
+        }
+
+        private static bool IsBetterGroupRep(MyCubeGrid a, MyCubeGrid b)
+        {
+            if (a.BlocksCount != b.BlocksCount)
+                return a.BlocksCount > b.BlocksCount;
+            if (a.IsStatic != b.IsStatic)
+                return a.IsStatic;
+            if (a.GridSizeEnum != b.GridSizeEnum)
+                return a.GridSizeEnum == MyCubeSize.Large;
+            return a.EntityId < b.EntityId;
         }
 
         private static void UpdateCpaTracking(double now)

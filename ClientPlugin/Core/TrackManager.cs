@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using Sandbox.Definitions;
 using Sandbox.Game.Entities;
+using Sandbox.Game.GameSystems;
 using Sandbox.Game.Weapons;
 using Sandbox.Game.World;
 using VRage.Game;
@@ -48,6 +50,7 @@ namespace SESensorView.Core
         public Vector3D LastVelocity;
         public float Speed;
         public float GLoad;
+        public float ObservedLateralAccel;
         public int LastBlocksCount;
         public double LastImpactEventSimTime = -10.0;
         public double FirstSeenSimTime;
@@ -370,6 +373,7 @@ namespace SESensorView.Core
                     LastVelocity = vel,
                     Speed = speed,
                     GLoad = 0f,
+                    ObservedLateralAccel = 0f,
                     LastBlocksCount = blocksCount,
                     FirstSeenSimTime = _simTimeSeconds,
                     LastSeenSimTime = _simTimeSeconds,
@@ -403,6 +407,39 @@ namespace SESensorView.Core
                 Vector3D dv = vel - track.LastVelocity;
                 float rawG = (float)(dv.Length() / dt) / StandardGravity;
                 track.GLoad = track.GLoad * 0.7f + rawG * 0.3f;
+
+                if (speed > 1.0f && (_simTimeSeconds - track.FirstSeenSimTime) > 0.05)
+                {
+                    Vector3D accel = dv / dt;
+                    if (isVanillaMissile)
+                    {
+                        MyEntity missileEnt;
+                        if (MyEntities.TryGetEntityById(entityId, out missileEnt))
+                        {
+                            var missile = missileEnt as MyMissile;
+                            var ammoDef = missile != null ? missile.AmmoDefinition as MyMissileAmmoDefinition : null;
+                            if (ammoDef != null && ammoDef.MissileGravityEnabled)
+                            {
+                                accel -= MyGravityProviderSystem.CalculateNaturalGravityInPoint(pos);
+                            }
+                        }
+                    }
+
+                    Vector3D vDir = vel / speed;
+                    Vector3D accelPerp = accel - vDir * Vector3D.Dot(accel, vDir);
+                    float rawLatAccel = (float)accelPerp.Length();
+                    if (rawLatAccel < 2000.0f)
+                    {
+                        if (rawLatAccel > track.ObservedLateralAccel)
+                            track.ObservedLateralAccel = track.ObservedLateralAccel * 0.4f + rawLatAccel * 0.6f;
+                        else
+                            track.ObservedLateralAccel = track.ObservedLateralAccel * 0.92f + rawLatAccel * 0.08f;
+                    }
+                }
+                else if (speed <= 1.0f)
+                {
+                    track.ObservedLateralAccel *= 0.85f;
+                }
 
                 track.Name = name;
                 track.Relation = relation;

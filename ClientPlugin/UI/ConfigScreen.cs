@@ -59,7 +59,7 @@ namespace SESensorView.UI
             float yR = startY;
             AddCheckboxRow("Target-Lock Lines (A->B / A<->B)", rightLabelX, rightCheckX, yR, cfg.ShowTargetLocks, v => cfg.ShowTargetLocks = v); yR += step;
             AddCheckboxRow("CPA Miss-Distance Callouts", rightLabelX, rightCheckX, yR, cfg.ShowCpaMissDistance, v => cfg.ShowCpaMissDistance = v); yR += step;
-            AddCheckboxRow("Missile Seeker Cones", rightLabelX, rightCheckX, yR, cfg.ShowSeekerCones, v => cfg.ShowSeekerCones = v); yR += step;
+            AddCheckboxRow("Maneuver / Turn Cones", rightLabelX, rightCheckX, yR, cfg.ShowSeekerCones, v => cfg.ShowSeekerCones = v); yR += step;
             AddCheckboxRow("Turret & CTC Aim Lines + Lead", rightLabelX, rightCheckX, yR, cfg.ShowTurretAimLines, v => cfg.ShowTurretAimLines = v); yR += step;
             AddCheckboxRow("Antenna & Beacon Ranges + Pulse", rightLabelX, rightCheckX, yR, cfg.ShowAntennaRanges, v => cfg.ShowAntennaRanges = v); yR += step;
             AddCheckboxRow("Turret & CTC Engagement Ranges", rightLabelX, rightCheckX, yR, cfg.ShowTurretRanges, v => cfg.ShowTurretRanges = v); yR += step;
