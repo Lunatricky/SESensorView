@@ -101,6 +101,8 @@ namespace SESensorView.Rendering
             double now = TrackManager.CurrentSimTime;
 
             BoxedEntityIds.Clear();
+            OccupiedRects.Clear();
+            GroupRepCache.Clear();
 
             if (cfg.ShowTelemetry)
             {
@@ -143,13 +145,27 @@ namespace SESensorView.Rendering
                     // Nearest targets first so clutter cap keeps the most relevant callouts
                     Candidates.Sort((a, b) => a.Distance.CompareTo(b.Distance));
 
-                    int maxLabels = Math.Min(Candidates.Count, cfg.MaxTelemetryLabels);
+                    int maxLabels = cfg.MaxTelemetryLabels;
                     float scale = cfg.TelemetryTextScale;
+                    int drawnBoxes = 0;
 
-                    for (int i = 0; i < maxLabels; i++)
+                    for (int i = 0; i < Candidates.Count && drawnBoxes < maxLabels; i++)
                     {
+                        long boxId = Candidates[i].Track.EntityId;
+                        MyEntity trackEnt;
+                        var trackGrid = MyEntities.TryGetEntityById(boxId, out trackEnt) ? trackEnt as MyCubeGrid : null;
+                        if (trackGrid != null)
+                        {
+                            // One box per physically connected group (rotors, pistons, hinges, connectors, landing gear):
+                            // only the group's main grid gets a box while connected; detached ships split back out.
+                            MyCubeGrid groupRep = GetGroupRepresentative(trackGrid);
+                            if (groupRep != trackGrid || BoxedEntityIds.Contains(groupRep.EntityId))
+                                continue;
+                        }
+
                         DrawTelemetryBox(Candidates[i], now, scale);
-                        BoxedEntityIds.Add(Candidates[i].Track.EntityId);
+                        BoxedEntityIds.Add(boxId);
+                        drawnBoxes++;
                     }
                 }
 
@@ -159,14 +175,15 @@ namespace SESensorView.Rendering
                 }
             }
 
-            if (cfg.ShowGridNames)
-            {
-                DrawGridNameLabels(camPos, camFwd, maxDistSq, cfg);
-            }
-
+            // Lock cards first so grid-name labels can avoid them
             if (cfg.ShowTargetLocks)
             {
                 DrawTargetLockLabels(camPos, camFwd, maxDistSq, cfg);
+            }
+
+            if (cfg.ShowGridNames)
+            {
+                DrawGridNameLabels(camPos, camFwd, maxDistSq, cfg);
             }
 
             if (cfg.ShowCpaMissDistance)
@@ -452,19 +469,23 @@ namespace SESensorView.Rendering
                 : string.Format("{0}  [{1}]", Truncate(track.Name, 20), distStr);
             string line2 = string.Format("{0:0.0} m/s | {1:0.0}G | {2:0.0}s", track.Speed, track.GLoad, flightTime);
 
+            float k = DistanceScale(item.Distance);
+            scale = Math.Max(MinScaledTextScale, scale * k);
+
             Vector2 size1 = MyGuiManager.MeasureString(MyFontEnum.White, line1, scale);
             Vector2 size2 = MyGuiManager.MeasureString(MyFontEnum.White, line2, scale);
 
-            float padX = 0.005f;
-            float padY = 0.004f;
+            float padX = 0.005f * k;
+            float padY = 0.004f * k;
             float boxW = Math.Max(size1.X, size2.X) + padX * 2f;
             float lineH = Math.Max(size1.Y, size2.Y);
             float boxH = lineH * 2f + padY * 2.5f;
 
             // Offset slightly up-right from the target dot so it doesn't obscure the object
-            Vector2 topLeft = new Vector2(item.ScreenNorm.X + 0.012f, item.ScreenNorm.Y - boxH * 0.5f);
+            Vector2 topLeft = new Vector2(item.ScreenNorm.X + 0.012f * k, item.ScreenNorm.Y - boxH * 0.5f);
             topLeft.X = MathHelper.Clamp(topLeft.X, 0.005f, 0.995f - boxW);
             topLeft.Y = MathHelper.Clamp(topLeft.Y, 0.005f, 0.995f - boxH);
+            OccupiedRects.Add(new ScreenRect { X = topLeft.X, Y = topLeft.Y, W = boxW, H = boxH });
 
             // Target reticle dot
             MyGuiManager.DrawSpriteBatch(
@@ -488,7 +509,7 @@ namespace SESensorView.Rendering
             MyGuiManager.DrawSpriteBatch(
                 BlankTexture,
                 topLeft,
-                new Vector2(0.0022f, boxH),
+                new Vector2(0.0022f * k, boxH),
                 accent,
                 MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
                 useFullClientArea: true);
@@ -497,7 +518,7 @@ namespace SESensorView.Rendering
             MyGuiManager.DrawString(
                 MyFontEnum.White,
                 line1,
-                new Vector2(topLeft.X + padX + 0.002f, topLeft.Y + padY),
+                new Vector2(topLeft.X + padX + 0.002f * k, topLeft.Y + padY),
                 scale,
                 accent,
                 MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
@@ -506,7 +527,7 @@ namespace SESensorView.Rendering
             MyGuiManager.DrawString(
                 MyFontEnum.White,
                 line2,
-                new Vector2(topLeft.X + padX + 0.002f, topLeft.Y + padY + lineH),
+                new Vector2(topLeft.X + padX + 0.002f * k, topLeft.Y + padY + lineH),
                 scale,
                 new Color(230, 235, 240, 255),
                 MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
@@ -676,8 +697,9 @@ namespace SESensorView.Rendering
                 Color accent = entry.IsMutual ? mutualAccent : RelationHelper.GetColor(entry.SourceRelation);
                 Vector2 screenNorm = new Vector2((float)((ndc.X + 1.0) * 0.5), (float)((1.0 - ndc.Y) * 0.5));
                 // Sit the card above the line so it never hides the beam or its arrowheads
-                screenNorm.Y -= 0.028f;
-                DrawCompactPill(screenNorm, text, accent, new Color(12, 14, 20, 200), scale);
+                float lk = DistanceScale(Math.Sqrt(distSq));
+                screenNorm.Y -= 0.028f * lk;
+                DrawCompactPill(screenNorm, text, accent, new Color(12, 14, 20, 200), Math.Max(MinScaledTextScale, scale * lk), lk);
             }
         }
 
@@ -688,12 +710,119 @@ namespace SESensorView.Rendering
             public Color Accent;
             public Color Bg;
             public double Distance;
+            public double Range; // true camera distance (Distance may carry a sort bias)
             public long EntityId;
             public SensorRelation Relation;
         }
 
         private const int MaxCpaCards = 6;
-        private const int MaxGridNameLabels = 16;
+        private const int MaxGridNameLabels = 8;
+        private const float MaxGridNameShift = 0.078f; // max vertical nudge from a grid's anchor before the label is dropped
+        private const float MinScaledTextScale = 0.32f;
+        private const double NearScaleDistance = 250.0;
+        private const double FarScaleDistance = 1800.0;
+        private const float FarCardScale = 0.58f;
+        private static readonly List<ScreenRect> OccupiedRects = new List<ScreenRect>(64);
+        private static readonly Dictionary<long, MyCubeGrid> GroupRepCache = new Dictionary<long, MyCubeGrid>();
+        private static readonly HashSet<long> LockedRepIds = new HashSet<long>();
+
+        private struct ScreenRect
+        {
+            public float X, Y, W, H;
+
+            public bool Overlaps(ScreenRect o, float margin)
+            {
+                return X < o.X + o.W + margin && o.X < X + W + margin && Y < o.Y + o.H + margin && o.Y < Y + H + margin;
+            }
+        }
+
+        /// <summary>1.0 up to 250 m, smoothly (log-distance smoothstep) down to 0.58 at 1800 m and beyond.</summary>
+        private static float DistanceScale(double dist)
+        {
+            if (dist <= NearScaleDistance)
+                return 1f;
+            if (dist >= FarScaleDistance)
+                return FarCardScale;
+            double t = Math.Log(dist / NearScaleDistance) / Math.Log(FarScaleDistance / NearScaleDistance);
+            t = t * t * (3.0 - 2.0 * t);
+            return (float)(1.0 - (1.0 - FarCardScale) * t);
+        }
+
+        /// <summary>Main grid of a grid's physical group (rotors, pistons, hinges, locked connectors, landing gear).</summary>
+        private static MyCubeGrid GetGroupRepresentative(MyCubeGrid grid)
+        {
+            if (grid == null)
+                return null;
+
+            MyCubeGrid rep;
+            if (GroupRepCache.TryGetValue(grid.EntityId, out rep))
+                return rep;
+
+            rep = grid;
+            try
+            {
+                var group = MyCubeGridGroups.Static != null ? MyCubeGridGroups.Static.Physical.GetGroup(grid) : null;
+                if (group != null)
+                {
+                    foreach (var node in group.Nodes)
+                    {
+                        MyCubeGrid g = node.NodeData;
+                        if (g == null || g.Closed || g.MarkedForClose)
+                            continue;
+                        if (IsBetterRepresentative(g, rep))
+                            rep = g;
+                    }
+
+                    foreach (var node in group.Nodes)
+                    {
+                        if (node.NodeData != null)
+                            GroupRepCache[node.NodeData.EntityId] = rep;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                rep = grid;
+            }
+
+            GroupRepCache[grid.EntityId] = rep;
+            return rep;
+        }
+
+        private static bool IsBetterRepresentative(MyCubeGrid a, MyCubeGrid b)
+        {
+            if (a.BlocksCount != b.BlocksCount)
+                return a.BlocksCount > b.BlocksCount;
+            if (a.IsStatic != b.IsStatic)
+                return a.IsStatic;
+            if (a.GridSizeEnum != b.GridSizeEnum)
+                return a.GridSizeEnum == MyCubeSize.Large;
+            bool aNamed = !IsGenericGridName(a.DisplayName);
+            bool bNamed = !IsGenericGridName(b.DisplayName);
+            if (aNamed != bNamed)
+                return aNamed;
+            return a.EntityId < b.EntityId;
+        }
+
+        private static bool IsGenericGridName(string name)
+        {
+            return string.IsNullOrEmpty(name)
+                || name.StartsWith("Large Grid ", StringComparison.Ordinal)
+                || name.StartsWith("Small Grid ", StringComparison.Ordinal)
+                || name.StartsWith("Static Grid ", StringComparison.Ordinal)
+                || name.StartsWith("Subgrid", StringComparison.Ordinal)
+                || name == "Grid";
+        }
+
+        private static bool OverlapsOccupied(ScreenRect r)
+        {
+            for (int i = 0; i < OccupiedRects.Count; i++)
+            {
+                if (r.Overlaps(OccupiedRects[i], 0.002f))
+                    return true;
+            }
+            return false;
+        }
         private static readonly List<PillCandidate> CpaCards = new List<PillCandidate>(16);
         private static readonly List<PillCandidate> GridNameCards = new List<PillCandidate>(64);
         private static readonly List<Vector2> PlacedLabels = new List<Vector2>(32);
@@ -758,9 +887,10 @@ namespace SESensorView.Rendering
             for (int i = 0; i < CpaCards.Count; i++)
             {
                 PillCandidate card = CpaCards[i];
-                card.Screen = Deoverlap(card.Screen, 0.18f, 0.032f);
+                float ck = DistanceScale(card.Distance);
+                card.Screen = Deoverlap(card.Screen, 0.18f * ck, 0.032f * ck);
                 PlacedLabels.Add(card.Screen);
-                DrawCompactPill(card.Screen, card.Text, card.Accent, card.Bg, scale);
+                DrawCompactPill(card.Screen, card.Text, card.Accent, card.Bg, Math.Max(MinScaledTextScale, scale * ck), ck);
             }
         }
 
@@ -792,6 +922,7 @@ namespace SESensorView.Rendering
                 return;
 
             LockedGridIds.Clear();
+            LockedRepIds.Clear();
             if (cfg.ShowTargetLocks)
             {
                 var locks = TacticalOverlayManager.ActiveLocks;
@@ -799,6 +930,12 @@ namespace SESensorView.Rendering
                 {
                     LockedGridIds.Add(locks[i].SourceGridId);
                     LockedGridIds.Add(locks[i].TargetGridId);
+                }
+                foreach (long lockedId in LockedGridIds)
+                {
+                    MyEntity lockedEnt;
+                    var lockedGrid = MyEntities.TryGetEntityById(lockedId, out lockedEnt) ? lockedEnt as MyCubeGrid : null;
+                    LockedRepIds.Add(lockedGrid != null ? GetGroupRepresentative(lockedGrid).EntityId : lockedId);
                 }
             }
 
@@ -814,11 +951,16 @@ namespace SESensorView.Rendering
                 if (grid == null || grid.Closed || grid.MarkedForClose || grid.IsPreview || grid.Physics == null || grid.PositionComp == null)
                     continue;
 
+                // Connected grids/subgrids collapse to one label on their group's main grid;
+                // skip the whole group if any member already got a telemetry box (boxes are keyed by group rep).
+                if (GetGroupRepresentative(grid) != grid)
+                    continue;
+
                 long id = grid.EntityId;
                 if (BoxedEntityIds.Contains(id))
                     continue;
 
-                bool locked = LockedGridIds.Contains(id);
+                bool locked = LockedRepIds.Contains(id);
                 if (!locked && grid.BlocksCount < 5)
                     continue;
 
@@ -844,6 +986,7 @@ namespace SESensorView.Rendering
                     Text = string.Format("{0} [{1}]", Truncate(string.IsNullOrEmpty(grid.DisplayName) ? "Grid" : grid.DisplayName, 22), FormatDist(dist)),
                     Screen = screenNorm,
                     Distance = locked ? dist - 1e9 : dist, // locked grids sort first
+                    Range = dist,
                     EntityId = id,
                     Relation = RelationHelper.ClassifyGrid(grid)
                 });
@@ -853,38 +996,71 @@ namespace SESensorView.Rendering
                 return;
 
             GridNameCards.Sort(CompareByDistance);
-            int count = Math.Min(GridNameCards.Count, MaxGridNameLabels);
-            float scale = Math.Max(0.44f, cfg.TelemetryTextScale * 0.82f);
-            PlacedLabels.Clear();
+            float baseScale = Math.Max(0.44f, cfg.TelemetryTextScale * 0.82f);
+            Color labelBg = new Color(10, 12, 16, 170);
+            int drawn = 0;
 
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < GridNameCards.Count && drawn < MaxGridNameLabels; i++)
             {
                 PillCandidate card = GridNameCards[i];
-                Vector2 pos = card.Screen;
-                // Label sits above the anchor point; de-overlap by pushing upward-stacked names down
-                pos = Deoverlap(pos, 0.12f, 0.026f);
-                PlacedLabels.Add(pos);
-                Color accent = RelationHelper.GetColor(card.Relation);
-                DrawCompactPill(new Vector2(pos.X, pos.Y - 0.012f), card.Text, accent, new Color(10, 12, 16, 170), scale);
+                float k = DistanceScale(card.Range);
+                float textScale = Math.Max(MinScaledTextScale, baseScale * k);
+                Vector2 size = MeasurePill(card.Text, textScale, k);
+                Vector2 anchor = new Vector2(card.Screen.X, card.Screen.Y - 0.012f * k);
+                float step = size.Y + 0.003f * k;
+
+                // Try the anchor, then small nudges up/down (at most 2 slots each way, capped at
+                // MaxGridNameShift). Still colliding with boxes, lock cards or other names: drop it.
+                for (int slot = 0; slot < 5; slot++)
+                {
+                    float offset = slot == 0 ? 0f : ((slot + 1) / 2) * step * (slot % 2 == 1 ? -1f : 1f);
+                    if (Math.Abs(offset) > MaxGridNameShift)
+                        break;
+
+                    ScreenRect rect = PillRect(new Vector2(anchor.X, anchor.Y + offset), size);
+                    if (OverlapsOccupied(rect))
+                        continue;
+
+                    DrawPill(rect, card.Text, RelationHelper.GetColor(card.Relation), labelBg, textScale, k);
+                    OccupiedRects.Add(rect);
+                    drawn++;
+                    break;
+                }
             }
         }
 
-        private static void DrawCompactPill(Vector2 centerNorm, string text, Color accent, Color bg, float scale)
+        private static Vector2 MeasurePill(string text, float scale, float k)
         {
             Vector2 size = MyGuiManager.MeasureString(MyFontEnum.White, text, scale);
-            float padX = 0.0045f;
-            float padY = 0.003f;
-            float boxW = size.X + padX * 2f + 0.002f;
-            float boxH = size.Y + padY * 2f;
+            float padX = 0.0045f * k;
+            float padY = 0.003f * k;
+            return new Vector2(size.X + padX * 2f + 0.002f * k, size.Y + padY * 2f);
+        }
 
-            Vector2 topLeft = new Vector2(centerNorm.X - boxW * 0.5f, centerNorm.Y - boxH * 0.5f);
-            topLeft.X = MathHelper.Clamp(topLeft.X, 0.005f, 0.995f - boxW);
-            topLeft.Y = MathHelper.Clamp(topLeft.Y, 0.005f, 0.995f - boxH);
+        private static ScreenRect PillRect(Vector2 centerNorm, Vector2 size)
+        {
+            float x = MathHelper.Clamp(centerNorm.X - size.X * 0.5f, 0.005f, 0.995f - size.X);
+            float y = MathHelper.Clamp(centerNorm.Y - size.Y * 0.5f, 0.005f, 0.995f - size.Y);
+            return new ScreenRect { X = x, Y = y, W = size.X, H = size.Y };
+        }
+
+        private static void DrawCompactPill(Vector2 centerNorm, string text, Color accent, Color bg, float scale, float k = 1f)
+        {
+            ScreenRect rect = PillRect(centerNorm, MeasurePill(text, scale, k));
+            DrawPill(rect, text, accent, bg, scale, k);
+            OccupiedRects.Add(rect);
+        }
+
+        private static void DrawPill(ScreenRect rect, string text, Color accent, Color bg, float scale, float k)
+        {
+            Vector2 topLeft = new Vector2(rect.X, rect.Y);
+            float padX = 0.0045f * k;
+            float padY = 0.003f * k;
 
             MyGuiManager.DrawSpriteBatch(
                 BlankTexture,
                 topLeft,
-                new Vector2(boxW, boxH),
+                new Vector2(rect.W, rect.H),
                 bg,
                 MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
                 useFullClientArea: true);
@@ -892,7 +1068,7 @@ namespace SESensorView.Rendering
             MyGuiManager.DrawSpriteBatch(
                 BlankTexture,
                 topLeft,
-                new Vector2(0.0022f, boxH),
+                new Vector2(0.0022f * k, rect.H),
                 accent,
                 MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
                 useFullClientArea: true);
@@ -900,7 +1076,7 @@ namespace SESensorView.Rendering
             MyGuiManager.DrawString(
                 MyFontEnum.White,
                 text,
-                new Vector2(topLeft.X + padX + 0.002f, topLeft.Y + padY),
+                new Vector2(topLeft.X + padX + 0.002f * k, topLeft.Y + padY),
                 scale,
                 accent,
                 MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP,
